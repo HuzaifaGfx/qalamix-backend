@@ -12,6 +12,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const multer = require('multer');
+const { execFileSync } = require('child_process');
 
 const PORT = process.env.PORT || 3020;
 const HOST = '127.0.0.1';
@@ -209,17 +210,70 @@ function baseUrl(req) {
   const scheme = host.includes('traceverisys.com') ? 'https' : req.protocol;
   return scheme + '://' + host;
 }
+// ---- Template rasterization (SVG -> PNG, server-side) ----
+// The Android app renders remote thumbnails with Flutter Image.network
+// and only opens RASTER bytes (PNG/JPG/GIF/WebP) after a download — it
+// cannot decode SVG at all. All seeded templates are SVG, so the server
+// rasterizes each one to PNG with rsvg-convert (librsvg2-bin, installed
+// on the server) and serves PNGs to the app; the SVG originals stay on
+// disk as the source of truth / backup.
+// Naming convention (also used for admin uploads, whose stored filenames
+// are UUIDs): <base>.svg -> <base>.png (full, width 1080, aspect kept)
+// and <base>-thumb.png (thumbnail, width 480).
+function rasterizeTemplateSvg(file) {
+  // Returns { pngFile, thumbFile } when generated, else nulls.
+  // Never throws: a failed conversion must never break an upload.
+  const out = { pngFile: null, thumbFile: null };
+  if (!/\.svg$/i.test(file || '')) return out;
+  const src = path.join(UPLOAD_DIR, file);
+  const base = file.replace(/\.[^.]+$/, '');
+  try {
+    execFileSync('rsvg-convert', ['-w', '1080', src, '-o', path.join(UPLOAD_DIR, base + '.png')], { timeout: 30000, stdio: 'ignore' });
+    out.pngFile = base + '.png';
+  } catch (e) { console.error('rasterize full PNG failed for ' + file + ': ' + e.message); return out; }
+  try {
+    execFileSync('rsvg-convert', ['-w', '480', src, '-o', path.join(UPLOAD_DIR, base + '-thumb.png')], { timeout: 30000, stdio: 'ignore' });
+    out.thumbFile = base + '-thumb.png';
+  } catch (e) { console.error('rasterize thumb PNG failed for ' + file + ': ' + e.message); }
+  return out;
+}
+function templateDerivedFiles(t) {
+  // Resolve the rasterized files for a template record: stored fields win,
+  // otherwise the naming convention from t.file. Only files that exist on
+  // disk are returned, so records without PNGs keep serving the original.
+  const base = String(t.file || '').replace(/\.[^.]+$/, '');
+  const full = t.pngFile || (base + '.png');
+  const thumb = t.thumbFile || (base + '-thumb.png');
+  return {
+    full: full && fs.existsSync(path.join(UPLOAD_DIR, full)) ? full : null,
+    thumb: thumb && fs.existsSync(path.join(UPLOAD_DIR, thumb)) ? thumb : null,
+  };
+}
+function templateServeFile(t) {
+  // Full image served for a download: the PNG when rasterized, else the
+  // stored original (SVG or a directly-uploaded raster file).
+  const { full } = templateDerivedFiles(t);
+  return full || t.file;
+}
+function templateThumbFile(t) {
+  // Thumbnail image: thumb PNG, else full PNG, else the stored original.
+  const { full, thumb } = templateDerivedFiles(t);
+  return thumb || full || t.file;
+}
 function templateView(t, req) {
-  // PREMIUM templates: fileUrl is the SIGNED-URL endpoint, never a direct file
-  // path — the app must call it (with the user's Bearer token) to get a
-  // short-lived download link. thumbnailUrl is null: no preview of the real
-  // file is exposed publicly; the app shows a locked placeholder instead.
-  // FREE templates: plain direct download, thumbnail = the file itself.
+  // Thumbnails are PNG previews for EVERY template (free and premium) —
+  // the app shows the preview before download, and Flutter Image.network
+  // can only decode raster images, so the thumbnail endpoint serves the
+  // rasterized thumb PNG. The full file stays protected for premium:
+  // fileUrl is the SIGNED-URL endpoint, never a direct file path — the
+  // app must call it (with the user's Bearer token) to get a short-lived
+  // download link. FREE templates: plain direct download (PNG).
+  const thumb = baseUrl(req) + '/api/qalamix/templates/' + t.id + '/thumbnail';
   if (t.isPremium) {
-    return { id: t.id, name: t.name, category: t.category, thumbnailUrl: null, fileUrl: baseUrl(req) + '/api/qalamix/templates/' + t.id + '/signed-url', isPremium: true, enabled: !!t.enabled };
+    return { id: t.id, name: t.name, category: t.category, thumbnailUrl: thumb, fileUrl: baseUrl(req) + '/api/qalamix/templates/' + t.id + '/signed-url', isPremium: true, enabled: !!t.enabled };
   }
   const dl = baseUrl(req) + '/api/qalamix/templates/' + t.id + '/download';
-  return { id: t.id, name: t.name, category: t.category, thumbnailUrl: dl, fileUrl: dl, isPremium: false, enabled: !!t.enabled };
+  return { id: t.id, name: t.name, category: t.category, thumbnailUrl: thumb, fileUrl: dl, isPremium: false, enabled: !!t.enabled };
 }
 function stickerView(s, req) {
   const dl = baseUrl(req) + '/api/qalamix/stickers/' + s.id + '/download';
@@ -348,9 +402,24 @@ app.get('/api/qalamix/templates/:id/download', (req, res) => {
       if (p.purpose !== 'template-download' || p.tid !== t.id) return res.status(403).json({ error: 'Invalid download link' });
     } catch (e) { return res.status(403).json({ error: 'Expired or invalid download link' }); }
   }
-  const fp = path.join(UPLOAD_DIR, t.file);
+  const serveFile = templateServeFile(t);
+  const fp = path.join(UPLOAD_DIR, serveFile);
   if (!fs.existsSync(fp)) return res.status(404).json({ error: 'File missing' });
-  res.setHeader('Content-Disposition', 'attachment; filename="' + (t.originalName || t.file) + '"');
+  const dlName = serveFile !== t.file ? serveFile : (t.originalName || t.file);
+  res.setHeader('Content-Disposition', 'attachment; filename="' + dlName + '"');
+  res.sendFile(fp);
+});
+
+// Public thumbnail preview (PNG) for a template — free and premium alike,
+// so the app can show what the template looks like before downloading.
+// The preview is only a 480px raster; the full file stays behind the
+// signed link for premium templates.
+app.get('/api/qalamix/templates/:id/thumbnail', (req, res) => {
+  const t = templates.find(x => x.id === req.params.id);
+  if (!t || !t.enabled) return res.status(404).json({ error: 'Template not found' });
+  const file = templateThumbFile(t);
+  const fp = path.join(UPLOAD_DIR, file);
+  if (!fs.existsSync(fp)) return res.status(404).json({ error: 'Thumbnail missing' });
   res.sendFile(fp);
 });
 
@@ -505,6 +574,13 @@ app.post('/api/qalamix/admin/templates', authAdmin, upload.single('file'), (req,
   const category = (req.body.category || '').toString().trim() || 'General';
   const isPremium = req.body.isPremium === true || req.body.isPremium === 'true' || req.body.isPremium === '1';
   const t = { id: crypto.randomUUID(), name, category, file: req.file.filename, originalName: req.file.originalname, mimeType: req.file.mimetype, size: req.file.size, isPremium, enabled: true, createdAt: new Date().toISOString() };
+  // SVG uploads are rasterized to PNG + thumbnail right away so the app
+  // can preview and open them; a failed conversion never fails the upload.
+  if (/\.svg$/i.test(req.file.filename)) {
+    const { pngFile, thumbFile } = rasterizeTemplateSvg(req.file.filename);
+    if (pngFile) t.pngFile = pngFile;
+    if (thumbFile) t.thumbFile = thumbFile;
+  }
   templates.push(t);
   persistTemplates();
   res.status(201).json(templateView(t, req));
@@ -525,6 +601,9 @@ app.delete('/api/qalamix/admin/templates/:id', authAdmin, (req, res) => {
   const [t] = templates.splice(i, 1);
   persistTemplates();
   try { fs.unlinkSync(path.join(UPLOAD_DIR, t.file)); } catch (e) { /* already gone */ }
+  const { full, thumb } = templateDerivedFiles(t);
+  if (full) { try { fs.unlinkSync(path.join(UPLOAD_DIR, full)); } catch (e) { /* already gone */ } }
+  if (thumb) { try { fs.unlinkSync(path.join(UPLOAD_DIR, thumb)); } catch (e) { /* already gone */ } }
   res.json({ ok: true });
 });
 

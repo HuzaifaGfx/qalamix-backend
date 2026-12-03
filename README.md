@@ -7,7 +7,7 @@ Live: https://api.traceverisys.com/admin (admin panel) — API base: `https://ap
 ## Kya hai isme
 
 - **User auth** — phone app se register/login (`POST /api/qalamix/auth/register`, `/login`), JWT (30 din)
-- **Templates** — server-side catalog; free templates seedha download, premium templates sirf logged-in premium user ko short-lived signed link se (`/templates/:id/signed-url`)
+- **Templates** — server-side catalog; free templates seedha download, premium templates sirf logged-in premium user ko short-lived signed link se (`/templates/:id/signed-url`). Templates SVG mein store hote hain, lekin app ko PNG serve hota hai: server `rsvg-convert` (librsvg2-bin) se har SVG ko 1080px PNG + 480px thumbnail mein rasterize karta hai (`/templates/:id/thumbnail` preview ke liye, `/templates/:id/download` full file ke liye) — Flutter app SVG decode nahi kar sakta, is liye preview aur open dono ke liye PNG zaroori hai. Naye SVG upload par PNG + thumbnail upload ke waqt hi ban jate hain.
 - **Sticker packs** — server se download
 - **Announcements** — admin panel se sab users ko
 - **Admin panel** — users list + search, block/delete, premium on/off with expiry, template upload (free/premium), sticker-pack upload, dashboard stats, announcements
