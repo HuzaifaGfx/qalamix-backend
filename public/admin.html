@@ -14,7 +14,7 @@
   --radius:12px; --radius-sm:8px;
   --shadow:0 1px 2px rgba(28,25,23,.05), 0 1px 3px rgba(28,25,23,.06);
   --shadow-lg:0 8px 24px rgba(28,25,23,.14);
-  --topbar-h:56px; --drawer-w:248px;
+  --topbar-h:56px; --drawer-w:232px;
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
@@ -39,16 +39,14 @@ input,select,textarea{font-family:inherit;font-size:15px}
 .admin-chip{font-size:13px;font-weight:600;color:var(--muted);background:#F5F5F4;border-radius:999px;padding:5px 12px;white-space:nowrap}
 
 /* ---- Drawer (hamburger menu) ---- */
-.drawer{position:fixed;top:var(--topbar-h);left:0;bottom:0;width:var(--drawer-w);background:var(--ink);color:#FAFAF9;z-index:50;display:flex;flex-direction:column;transform:translateX(-105%);transition:transform .22s ease-out}
+.drawer{position:fixed;top:var(--topbar-h);left:0;bottom:0;width:var(--drawer-w);background:#fff;color:var(--text);z-index:50;display:flex;flex-direction:column;border-right:1px solid var(--line);transform:translateX(-105%);transition:transform .22s ease-out}
 body.drawer-open .drawer{transform:none}
-.drawer nav{display:flex;flex-direction:column;gap:2px;padding:12px;flex:1;overflow-y:auto}
-.drawer nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:var(--radius-sm);color:#D6D3D1;padding:10px 12px;font-size:14px;font-weight:500}
-.drawer nav button:hover{background:var(--ink-2);color:#fff}
-.drawer nav button.active{background:var(--ink-2);color:#fff;box-shadow:inset 3px 0 0 var(--amber)}
-.drawer nav button .dot{width:6px;height:6px;border-radius:50%;background:#57534E;flex-shrink:0}
-.drawer nav button.active .dot{background:var(--amber)}
-.drawer .foot{padding:12px;border-top:1px solid var(--ink-2)}
-.drawer .foot p{font-size:12px;color:#A8A29E}
+.drawer nav{display:flex;flex-direction:column;gap:4px;padding:12px;flex:1;overflow-y:auto}
+.drawer nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:var(--radius-sm);color:var(--ink-3);padding:11px 12px;font-size:14px;font-weight:500}
+.drawer nav button:hover{background:#F5F5F4;color:var(--ink)}
+.drawer nav button.active{background:var(--amber-soft);color:var(--amber-dark);font-weight:600}
+.drawer .foot{padding:12px}
+.drawer .foot p{font-size:12px;color:var(--muted)}
 .drawer-backdrop{position:fixed;inset:var(--topbar-h) 0 0 0;background:rgba(28,25,23,.45);z-index:45}
 
 /* ---- Content: normal document scroll (no trapped inner scroll) ---- */
@@ -58,10 +56,10 @@ body.drawer-open .drawer{transform:none}
 .page-head p{color:var(--muted);font-size:14px}
 
 /* ---- Cards, stats (KPI strip first, like Stripe/AdminLTE) ---- */
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:16px;box-shadow:var(--shadow)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:24px;margin-bottom:16px;box-shadow:var(--shadow)}
 .card .sub{color:var(--muted);font-size:14px;margin-top:2px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:16px}
-.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px;box-shadow:var(--shadow)}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow)}
 .stat b{font-size:28px;font-weight:700;display:block;line-height:1.1}
 .stat span{font-size:13px;color:var(--muted)}
 .stat.accent b{color:var(--amber-dark)}
@@ -96,7 +94,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--amber)}
 /* ---- Tables & lists ---- */
 .table-wrap{overflow-x:auto;margin:0 -4px;padding:0 4px}
 table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{text-align:left;padding:12px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th,td{text-align:left;padding:14px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
 th{color:var(--muted);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
 tr:last-child td{border-bottom:0}
 td .sub{color:var(--muted);font-size:13px}
@@ -180,12 +178,12 @@ td .sub{color:var(--muted);font-size:13px}
   <div class="drawer-backdrop hidden" id="drawerBackdrop"></div>
   <aside class="drawer" id="drawer" aria-label="Main menu">
     <nav id="mainNav">
-      <button data-tab="dashboard" class="active"><span class="dot"></span>Dashboard</button>
-      <button data-tab="users"><span class="dot"></span>Users</button>
-      <button data-tab="templates"><span class="dot"></span>Templates</button>
-      <button data-tab="stickers"><span class="dot"></span>Stickers</button>
-      <button data-tab="announcements"><span class="dot"></span>Announcements</button>
-      <button data-tab="security"><span class="dot"></span>Change password</button>
+      <button data-tab="dashboard" class="active">Dashboard</button>
+      <button data-tab="users">Users</button>
+      <button data-tab="templates">Templates</button>
+      <button data-tab="stickers">Stickers</button>
+      <button data-tab="announcements">Announcements</button>
+      <button data-tab="security">Change password</button>
     </nav>
     <div class="foot"><p>Qalamix Admin · api.traceverisys.com</p></div>
   </aside>
