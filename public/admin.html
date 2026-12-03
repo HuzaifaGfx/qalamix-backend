@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Qalamix Admin</title>
 <style>
-/* ---- Tokens ---- */
+/* ---- Tokens (Qalamix amber brand, one accent only) ---- */
 :root{
   --amber:#F59E0B; --amber-dark:#D97706; --amber-soft:#FFFBEB;
   --ink:#1C1917; --ink-2:#292524; --ink-3:#44403C;
@@ -13,6 +13,8 @@
   --text:#1C1917; --muted:#78716C; --red:#DC2626; --red-soft:#FEF2F2; --green:#15803D; --green-soft:#F0FDF4;
   --radius:12px; --radius-sm:8px;
   --shadow:0 1px 2px rgba(28,25,23,.05), 0 1px 3px rgba(28,25,23,.06);
+  --shadow-lg:0 8px 24px rgba(28,25,23,.14);
+  --topbar-h:56px; --drawer-w:248px;
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
@@ -25,28 +27,37 @@ button{font-family:inherit;cursor:pointer}
 input,select,textarea{font-family:inherit;font-size:15px}
 :focus-visible{outline:2px solid var(--amber);outline-offset:2px}
 
-/* ---- Layout ---- */
-.shell{display:flex;min-height:100vh}
-.sidebar{width:232px;flex-shrink:0;background:var(--ink);color:#FAFAF9;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
-.brand{display:flex;align-items:center;gap:10px;padding:20px 20px 16px}
-.brand .mark{width:36px;height:36px;border-radius:10px;background:var(--amber);color:#fff;font-size:20px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.brand .name{font-size:16px;font-weight:700;line-height:1.2}
-.brand .name span{display:block;font-size:12px;font-weight:500;color:#A8A29E}
-.nav{display:flex;flex-direction:column;gap:2px;padding:8px 12px;flex:1}
-.nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:var(--radius-sm);color:#D6D3D1;padding:10px 12px;font-size:14px;font-weight:500}
-.nav button:hover{background:var(--ink-2);color:#fff}
-.nav button.active{background:var(--ink-2);color:#fff;box-shadow:inset 3px 0 0 var(--amber)}
-.nav button .dot{width:6px;height:6px;border-radius:50%;background:#57534E;flex-shrink:0}
-.nav button.active .dot{background:var(--amber)}
-.sidebar .foot{padding:16px 12px;border-top:1px solid var(--ink-2)}
-.sidebar .foot button{width:100%;background:none;border:1px solid #44403C;color:#D6D3D1;border-radius:var(--radius-sm);padding:9px 12px;font-size:14px}
-.sidebar .foot button:hover{color:#fff;border-color:#78716C}
-.content{flex:1;min-width:0;padding:32px 32px 64px}
+/* ---- Top bar (sticky, slim — Stripe/Linear pattern) ---- */
+.topbar{position:sticky;top:0;z-index:40;height:var(--topbar-h);background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:0 16px}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border:1px solid var(--line-2);border-radius:10px;background:#fff;font-size:19px;line-height:1;color:var(--ink)}
+.icon-btn:hover{background:#FAFAF9;border-color:var(--ink-3)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand .mark{width:34px;height:34px;border-radius:9px;background:var(--amber);color:#fff;font-size:19px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.brand .name{font-size:16px;font-weight:700;line-height:1.15;white-space:nowrap}
+.brand .name span{color:var(--amber-dark)}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.admin-chip{font-size:13px;font-weight:600;color:var(--muted);background:#F5F5F4;border-radius:999px;padding:5px 12px;white-space:nowrap}
+
+/* ---- Drawer (hamburger menu) ---- */
+.drawer{position:fixed;top:var(--topbar-h);left:0;bottom:0;width:var(--drawer-w);background:var(--ink);color:#FAFAF9;z-index:50;display:flex;flex-direction:column;transform:translateX(-105%);transition:transform .22s ease-out}
+body.drawer-open .drawer{transform:none}
+.drawer nav{display:flex;flex-direction:column;gap:2px;padding:12px;flex:1;overflow-y:auto}
+.drawer nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:var(--radius-sm);color:#D6D3D1;padding:10px 12px;font-size:14px;font-weight:500}
+.drawer nav button:hover{background:var(--ink-2);color:#fff}
+.drawer nav button.active{background:var(--ink-2);color:#fff;box-shadow:inset 3px 0 0 var(--amber)}
+.drawer nav button .dot{width:6px;height:6px;border-radius:50%;background:#57534E;flex-shrink:0}
+.drawer nav button.active .dot{background:var(--amber)}
+.drawer .foot{padding:12px;border-top:1px solid var(--ink-2)}
+.drawer .foot p{font-size:12px;color:#A8A29E}
+.drawer-backdrop{position:fixed;inset:var(--topbar-h) 0 0 0;background:rgba(28,25,23,.45);z-index:45}
+
+/* ---- Content: normal document scroll (no trapped inner scroll) ---- */
+.content{padding:28px 24px 64px;transition:margin-left .22s ease-out}
 .wrap{max-width:1020px;margin:0 auto}
 .page-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:20px}
 .page-head p{color:var(--muted);font-size:14px}
 
-/* ---- Cards, stats ---- */
+/* ---- Cards, stats (KPI strip first, like Stripe/AdminLTE) ---- */
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:16px;box-shadow:var(--shadow)}
 .card .sub{color:var(--muted);font-size:14px;margin-top:2px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:16px}
@@ -75,11 +86,11 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--amber)}
 .btn:hover{background:var(--amber-dark)}
 .btn:disabled{opacity:.6;cursor:default}
 .btn-block{width:100%}
-.btn-secondary{display:inline-flex;align-items:center;justify-content:center;background:#fff;color:var(--ink);border:1px solid var(--line-2);border-radius:8px;padding:0 12px;font-size:13px;font-weight:600;min-height:32px}
+.btn-secondary{display:inline-flex;align-items:center;justify-content:center;background:#fff;color:var(--ink);border:1px solid var(--line-2);border-radius:8px;padding:0 12px;font-size:13px;font-weight:600;min-height:32px;white-space:nowrap}
 .btn-secondary:hover{border-color:var(--ink-3);background:#FAFAF9}
-.btn-danger{display:inline-flex;align-items:center;justify-content:center;background:none;color:var(--red);border:0;border-radius:8px;padding:0 10px;font-size:13px;font-weight:600;min-height:32px}
+.btn-danger{display:inline-flex;align-items:center;justify-content:center;background:none;color:var(--red);border:0;border-radius:8px;padding:0 10px;font-size:13px;font-weight:600;min-height:32px;white-space:nowrap}
 .btn-danger:hover{background:var(--red-soft)}
-.btn-link{display:inline-flex;align-items:center;background:none;border:0;color:var(--amber-dark);padding:0;font-size:13px;font-weight:600;min-height:32px}
+.btn-link{display:inline-flex;align-items:center;background:none;border:0;color:var(--amber-dark);padding:0;font-size:13px;font-weight:600;min-height:32px;white-space:nowrap}
 .btn-link:hover{text-decoration:underline}
 
 /* ---- Tables & lists ---- */
@@ -89,14 +100,13 @@ th,td{text-align:left;padding:12px 8px;border-bottom:1px solid var(--line);verti
 th{color:var(--muted);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
 tr:last-child td{border-bottom:0}
 td .sub{color:var(--muted);font-size:13px}
-.pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.4}
+.pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.4;white-space:nowrap}
 .pill.green{background:var(--green-soft);color:var(--green)}
 .pill.grey{background:#F5F5F4;color:#57534E}
 .pill.amber{background:var(--amber-soft);color:#92400E}
 .pill.red{background:var(--red-soft);color:var(--red)}
-.actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .actions select{width:auto;min-width:128px;padding:6px 8px;font-size:13px;border-radius:8px;min-height:32px}
-.actions .sep{width:1px;height:20px;background:var(--line);margin:0 4px}
 .item{border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:12px;display:flex;gap:16px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
 .item .meta{flex:1;min-width:200px}
 .item .meta h3{margin-bottom:6px}
@@ -106,6 +116,14 @@ td .sub{color:var(--muted);font-size:13px}
 .toolbar input{max-width:340px}
 .empty{color:var(--muted);font-size:14px;padding:8px 0}
 
+/* ---- Row ⋮ menu (secondary actions live here, not as loose buttons) ---- */
+.rowmenu-wrap{position:relative}
+.rowmenu{position:absolute;right:0;top:38px;min-width:190px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow-lg);padding:4px;z-index:30}
+.rowmenu button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:9px 12px;font-size:14px;font-weight:500;color:var(--ink)}
+.rowmenu button:hover{background:#F5F5F4}
+.rowmenu button.danger{color:var(--red)}
+.rowmenu button.danger:hover{background:var(--red-soft)}
+
 /* ---- Login ---- */
 .login-wrap{max-width:400px;margin:72px auto 0;padding:0 16px}
 .login-wrap .brand2{text-align:center;margin-bottom:24px}
@@ -114,19 +132,17 @@ td .sub{color:var(--muted);font-size:13px}
 .login-wrap .brand2 p{color:var(--muted);font-size:14px;margin-top:4px}
 
 /* ---- Responsive ---- */
-@media(max-width:860px){
-  .shell{flex-direction:column}
-  .sidebar{width:100%;height:auto;position:static}
-  .brand{padding:14px 16px 10px}
-  .nav{flex-direction:row;overflow-x:auto;padding:0 8px 10px}
-  .nav button{width:auto;white-space:nowrap}
-  .nav button.active{box-shadow:inset 0 -3px 0 var(--amber)}
-  .sidebar .foot{display:none}
+@media(min-width:1024px){
+  body.drawer-open .content{margin-left:var(--drawer-w)}
+  .drawer-backdrop{display:none!important}
+}
+@media(max-width:1023px){
+  .admin-chip{display:none}
   .content{padding:20px 16px 48px}
   .stats{grid-template-columns:repeat(2,1fr)}
   .grid2{grid-template-columns:1fr}
 }
-@media(max-width:480px){.stats{grid-template-columns:1fr 1fr;gap:12px}.stat{padding:16px}.stat b{font-size:24px}}
+@media(max-width:480px){.stats{grid-template-columns:1fr 1fr;gap:12px}.stat{padding:16px}.stat b{font-size:24px}.brand .name{font-size:15px}}
 </style>
 </head>
 <body>
@@ -151,10 +167,19 @@ td .sub{color:var(--muted);font-size:13px}
 </div>
 
 <!-- App -->
-<div id="appView" class="shell hidden">
-  <aside class="sidebar">
-    <div class="brand"><div class="mark">Q</div><div class="name">Qalamix<span>Admin panel</span></div></div>
-    <nav class="nav" id="mainNav">
+<div id="appView" class="hidden">
+  <header class="topbar">
+    <button id="menuBtn" class="icon-btn" aria-label="Open menu" title="Menu">☰</button>
+    <div class="brand"><div class="mark">Q</div><div class="name">Qalamix <span>Admin</span></div></div>
+    <div class="topbar-right">
+      <span class="admin-chip">Signed in as admin</span>
+      <button id="logoutBtn" class="btn-secondary">Log out</button>
+    </div>
+  </header>
+
+  <div class="drawer-backdrop hidden" id="drawerBackdrop"></div>
+  <aside class="drawer" id="drawer" aria-label="Main menu">
+    <nav id="mainNav">
       <button data-tab="dashboard" class="active"><span class="dot"></span>Dashboard</button>
       <button data-tab="users"><span class="dot"></span>Users</button>
       <button data-tab="templates"><span class="dot"></span>Templates</button>
@@ -162,7 +187,7 @@ td .sub{color:var(--muted);font-size:13px}
       <button data-tab="announcements"><span class="dot"></span>Announcements</button>
       <button data-tab="security"><span class="dot"></span>Change password</button>
     </nav>
-    <div class="foot"><button id="logoutBtn">Log out</button></div>
+    <div class="foot"><p>Qalamix Admin · api.traceverisys.com</p></div>
   </aside>
 
   <main class="content">
@@ -184,7 +209,7 @@ td .sub{color:var(--muted);font-size:13px}
       </section>
 
       <section id="tab-users" class="hidden">
-        <div class="page-head"><h1>Users</h1><p>Search, grant premium or block accounts</p></div>
+        <div class="page-head"><h1>Users</h1><p>Search, grant premium or reset passwords</p></div>
         <div class="card">
           <div class="toolbar"><input id="userSearch" type="text" placeholder="Search by name or email…" oninput="loadUsers()"></div>
           <div class="table-wrap"><div id="usersList"></div></div>
@@ -276,8 +301,8 @@ async function api(path, opts){
   if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
   return j;
 }
-function showApp(){ $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden'); }
-function doLogout(){ token=''; localStorage.removeItem('qalamix_admin_token'); $('appView').classList.add('hidden'); $('loginView').classList.remove('hidden'); }
+function showApp(){ $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden'); initDrawer(); }
+function doLogout(){ token=''; localStorage.removeItem('qalamix_admin_token'); $('appView').classList.add('hidden'); $('loginView').classList.remove('hidden'); closeDrawer(); }
 $('logoutBtn').onclick = doLogout;
 $('loginForm').onsubmit = async e => {
   e.preventDefault(); $('loginErr').textContent='';
@@ -287,11 +312,33 @@ $('loginForm').onsubmit = async e => {
     showApp(); loadStats(); loadUsers(); loadTemplates(); loadStickers(); loadAnnouncements();
   } catch(err){ $('loginErr').textContent = err.message; }
 };
+/* ---- Hamburger drawer: desktop = collapsible sidebar, mobile = overlay ---- */
+function isDesktop(){ return window.innerWidth >= 1024; }
+function initDrawer(){ if (isDesktop()) { document.body.classList.add('drawer-open'); } else { closeDrawer(); } }
+function toggleDrawer(){
+  const open = document.body.classList.toggle('drawer-open');
+  if (!isDesktop()) $('drawerBackdrop').classList.toggle('hidden', !open);
+}
+function closeDrawer(){ document.body.classList.remove('drawer-open'); $('drawerBackdrop').classList.add('hidden'); }
+$('menuBtn').onclick = toggleDrawer;
+$('drawerBackdrop').onclick = closeDrawer;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawer(); closeRowMenus(); } });
 document.querySelectorAll('#mainNav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#mainNav button').forEach(x=>x.classList.remove('active'));
   b.classList.add('active');
   ['dashboard','users','templates','stickers','announcements','security'].forEach(t=>$('tab-'+t).classList.toggle('hidden', t!==b.dataset.tab));
+  if (!isDesktop()) closeDrawer();
 });
+/* ---- Row ⋮ menus ---- */
+function closeRowMenus(){ document.querySelectorAll('.rowmenu').forEach(m=>m.classList.add('hidden')); }
+function toggleRowMenu(id, ev){
+  ev.stopPropagation();
+  const m = $('menu-'+id);
+  const wasHidden = m.classList.contains('hidden');
+  closeRowMenus();
+  if (wasHidden) m.classList.remove('hidden');
+}
+document.addEventListener('click', e => { if (!e.target.closest('.rowmenu-wrap')) closeRowMenus(); });
 async function loadStats(){ try{ const s=await api('/stats'); $('stTotal').textContent=s.totalUsers; $('stNew').textContent=s.newToday; $('stActive').textContent=s.activeToday; $('stPremium').textContent=s.premiumCount; }catch(e){} }
 function esc(s){ return String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function planLabel(p){ return PLAN_LABELS[p] || (p ? p : '—'); }
@@ -320,9 +367,14 @@ async function loadUsers(){
         </select>
         <button class="btn-secondary" onclick="setPremium('${u.id}',true)">Grant premium</button>
         ${u.premium?'<button class="btn-secondary" onclick="setPremium(\''+u.id+'\',false)">Remove</button>':''}
-        <span class="sep"></span>
-        <button class="btn-secondary" onclick="setBlock('${u.id}',${!u.blocked})">${u.blocked?'Unblock':'Block'}</button>
-        <button class="btn-danger" onclick="delUser('${u.id}','${esc(u.name)}')">Delete</button>
+        <span class="rowmenu-wrap">
+          <button class="btn-secondary" aria-label="More actions" onclick="toggleRowMenu('${u.id}',event)">⋮</button>
+          <span class="rowmenu hidden" id="menu-${u.id}">
+            <button onclick="resetPassword('${u.id}','${esc(u.name)}')">Reset password</button>
+            <button onclick="setBlock('${u.id}',${!u.blocked})">${u.blocked?'Unblock user':'Block user'}</button>
+            <button class="danger" onclick="delUser('${u.id}','${esc(u.name)}')">Delete user</button>
+          </span>
+        </span>
       </div></td></tr>`).join('') + '</table>';
   }catch(e){ $('usersList').innerHTML='<p class="err">'+esc(e.message)+'</p>'; }
 }
@@ -332,10 +384,24 @@ async function setPremium(id, premium){
   catch(e){ alert(e.message); }
 }
 async function setBlock(id, blocked){
+  closeRowMenus();
   try{ await api('/users/'+id+'/block', { method:'POST', headers:headers(true), body: JSON.stringify({ blocked }) }); loadUsers(); }
   catch(e){ alert(e.message); }
 }
+async function resetPassword(id, name){
+  closeRowMenus();
+  const np = prompt('Set a new password for ' + name + ' (min 6 characters):');
+  if (np === null) return;
+  if (!np || np.length < 6) { alert('New password must be at least 6 characters.'); return; }
+  if (!confirm('Reset the password for ' + name + '? The old password will stop working.')) return;
+  try{
+    await api('/users/'+id+'/reset-password', { method:'POST', headers:headers(true), body: JSON.stringify({ newPassword: np }) });
+    alert('Password reset for ' + name + '.');
+    loadUsers();
+  }catch(e){ alert(e.message); }
+}
 async function delUser(id, name){
+  closeRowMenus();
   if(!confirm('Delete user '+name+' permanently? This cannot be undone.')) return;
   try{ await api('/users/'+id, { method:'DELETE', headers:headers() }); loadUsers(); loadStats(); }
   catch(e){ alert(e.message); }

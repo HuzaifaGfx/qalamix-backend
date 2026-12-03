@@ -33,18 +33,56 @@ if (!JWT_SECRET) {
   }
 }
 
-// ---- Tiny JSON store ----
+// ---- AES-256-GCM encryption at rest for the JSON data files ----
+// One random 256-bit key, generated on first start, stored server-side only
+// in data/aes-key (0600). Never in the repo, never in code. Files are stored
+// as "ENC1:" + base64(iv || authTag || ciphertext), one fresh random IV per
+// save. Plaintext JSON files from before encryption are auto-migrated to
+// encrypted form on first load, so no data is lost.
+// Passwords stay bcrypt-hashed; JWT handling is unchanged.
+const AES_KEY_FILE = path.join(DATA_DIR, 'aes-key');
+let AES_KEY;
+if (fs.existsSync(AES_KEY_FILE)) {
+  AES_KEY = Buffer.from(fs.readFileSync(AES_KEY_FILE, 'utf8').trim(), 'hex');
+} else {
+  AES_KEY = crypto.randomBytes(32);
+  fs.writeFileSync(AES_KEY_FILE, AES_KEY.toString('hex'), { mode: 0o600 });
+}
+if (AES_KEY.length !== 32) throw new Error('bad AES key length');
+function encryptText(plain) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', AES_KEY, iv);
+  const ct = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
+  return 'ENC1:' + Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64');
+}
+function decryptText(stored) {
+  const raw = Buffer.from(stored.slice(5), 'base64');
+  const iv = raw.subarray(0, 12);
+  const tag = raw.subarray(12, 28);
+  const ct = raw.subarray(28);
+  const d = crypto.createDecipheriv('aes-256-gcm', AES_KEY, iv);
+  d.setAuthTag(tag);
+  return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
+}
+
+// ---- Tiny JSON store (encrypted at rest) ----
 function load(name, fallback) {
   const f = path.join(DATA_DIR, name);
   try {
-    if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
+    if (!fs.existsSync(f)) return fallback;
+    const raw = fs.readFileSync(f, 'utf8');
+    if (raw.startsWith('ENC1:')) return JSON.parse(decryptText(raw));
+    // Plaintext file from before encryption: parse and migrate to encrypted.
+    const data = JSON.parse(raw);
+    save(name, data);
+    return data;
   } catch (e) { console.error('load', name, e.message); }
   return fallback;
 }
 function save(name, data) {
   const f = path.join(DATA_DIR, name);
   const tmp = f + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.writeFileSync(tmp, encryptText(JSON.stringify(data, null, 2)));
   fs.renameSync(tmp, f);
 }
 let users = load('users.json', []);
@@ -416,6 +454,18 @@ app.post('/api/qalamix/admin/users/:id/block', authAdmin, (req, res) => {
   const u = users.find(x => x.id === req.params.id);
   if (!u) return res.status(404).json({ error: 'User not found' });
   u.blocked = !!req.body.blocked;
+  persistUsers();
+  res.json(adminUserView(u));
+});
+
+// Admin resets any user's password (e.g. when the user forgot it).
+// Only the bcrypt hash is stored; the password itself is never returned.
+app.post('/api/qalamix/admin/users/:id/reset-password', authAdmin, (req, res) => {
+  const u = users.find(x => x.id === req.params.id);
+  if (!u) return res.status(404).json({ error: 'User not found' });
+  const { newPassword } = req.body || {};
+  if (!newPassword || String(newPassword).length < 6) return res.status(400).json({ error: 'New password must be at least 6 characters' });
+  u.passwordHash = bcrypt.hashSync(String(newPassword), 10);
   persistUsers();
   res.json(adminUserView(u));
 });
