@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qalamix Admin</title>
+<style>
+/* ---- Tokens ---- */
+:root{
+  --amber:#F59E0B; --amber-dark:#D97706; --amber-soft:#FFFBEB;
+  --ink:#1C1917; --ink-2:#292524; --ink-3:#44403C;
+  --bg:#FAFAF9; --surface:#FFFFFF; --line:#E7E5E4; --line-2:#D6D3D1;
+  --text:#1C1917; --muted:#78716C; --red:#DC2626; --red-soft:#FEF2F2; --green:#15803D; --green-soft:#F0FDF4;
+  --radius:12px; --radius-sm:8px;
+  --shadow:0 1px 2px rgba(28,25,23,.05), 0 1px 3px rgba(28,25,23,.06);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+h1{font-size:20px;font-weight:700;margin:0}
+h2{font-size:16px;font-weight:700;margin:0 0 4px}
+h3{font-size:15px;font-weight:600;margin:0}
+p{margin:0}
+button{font-family:inherit;cursor:pointer}
+input,select,textarea{font-family:inherit;font-size:15px}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+
+/* ---- Layout ---- */
+.shell{display:flex;min-height:100vh}
+.sidebar{width:232px;flex-shrink:0;background:var(--ink);color:#FAFAF9;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:10px;padding:20px 20px 16px}
+.brand .mark{width:36px;height:36px;border-radius:10px;background:var(--amber);color:#fff;font-size:20px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.brand .name{font-size:16px;font-weight:700;line-height:1.2}
+.brand .name span{display:block;font-size:12px;font-weight:500;color:#A8A29E}
+.nav{display:flex;flex-direction:column;gap:2px;padding:8px 12px;flex:1}
+.nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:var(--radius-sm);color:#D6D3D1;padding:10px 12px;font-size:14px;font-weight:500}
+.nav button:hover{background:var(--ink-2);color:#fff}
+.nav button.active{background:var(--ink-2);color:#fff;box-shadow:inset 3px 0 0 var(--amber)}
+.nav button .dot{width:6px;height:6px;border-radius:50%;background:#57534E;flex-shrink:0}
+.nav button.active .dot{background:var(--amber)}
+.sidebar .foot{padding:16px 12px;border-top:1px solid var(--ink-2)}
+.sidebar .foot button{width:100%;background:none;border:1px solid #44403C;color:#D6D3D1;border-radius:var(--radius-sm);padding:9px 12px;font-size:14px}
+.sidebar .foot button:hover{color:#fff;border-color:#78716C}
+.content{flex:1;min-width:0;padding:32px 32px 64px}
+.wrap{max-width:1020px;margin:0 auto}
+.page-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:20px}
+.page-head p{color:var(--muted);font-size:14px}
+
+/* ---- Cards, stats ---- */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:16px;box-shadow:var(--shadow)}
+.card .sub{color:var(--muted);font-size:14px;margin-top:2px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:16px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px;box-shadow:var(--shadow)}
+.stat b{font-size:28px;font-weight:700;display:block;line-height:1.1}
+.stat span{font-size:13px;color:var(--muted)}
+.stat.accent b{color:var(--amber-dark)}
+
+/* ---- Forms ---- */
+label{display:block;font-size:13px;font-weight:600;color:var(--ink-3);margin:16px 0 6px}
+label:first-child{margin-top:0}
+input[type=text],input[type=password],input[type=email],input[type=date],select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line-2);border-radius:10px;background:#fff;color:var(--text)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--amber);box-shadow:0 0 0 3px rgba(245,158,11,.18)}
+textarea{min-height:88px;resize:vertical}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--amber)}
+.check{display:flex;align-items:center;gap:8px;margin-top:16px;font-size:14px;font-weight:500}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.form-actions{margin-top:20px;display:flex;gap:10px;align-items:center}
+.muted{color:var(--muted);font-size:13px}
+.err{color:var(--red);font-size:14px;margin-top:10px}
+.ok{color:var(--green);font-size:14px;margin-top:10px}
+.hidden{display:none!important}
+
+/* ---- Buttons: one system, three kinds ---- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--amber);color:#fff;border:0;border-radius:10px;padding:10px 18px;font-size:15px;font-weight:600;line-height:1;min-height:40px}
+.btn:hover{background:var(--amber-dark)}
+.btn:disabled{opacity:.6;cursor:default}
+.btn-block{width:100%}
+.btn-secondary{display:inline-flex;align-items:center;justify-content:center;background:#fff;color:var(--ink);border:1px solid var(--line-2);border-radius:8px;padding:0 12px;font-size:13px;font-weight:600;min-height:32px}
+.btn-secondary:hover{border-color:var(--ink-3);background:#FAFAF9}
+.btn-danger{display:inline-flex;align-items:center;justify-content:center;background:none;color:var(--red);border:0;border-radius:8px;padding:0 10px;font-size:13px;font-weight:600;min-height:32px}
+.btn-danger:hover{background:var(--red-soft)}
+.btn-link{display:inline-flex;align-items:center;background:none;border:0;color:var(--amber-dark);padding:0;font-size:13px;font-weight:600;min-height:32px}
+.btn-link:hover{text-decoration:underline}
+
+/* ---- Tables & lists ---- */
+.table-wrap{overflow-x:auto;margin:0 -4px;padding:0 4px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:12px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{color:var(--muted);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+tr:last-child td{border-bottom:0}
+td .sub{color:var(--muted);font-size:13px}
+.pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.4}
+.pill.green{background:var(--green-soft);color:var(--green)}
+.pill.grey{background:#F5F5F4;color:#57534E}
+.pill.amber{background:var(--amber-soft);color:#92400E}
+.pill.red{background:var(--red-soft);color:var(--red)}
+.actions{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.actions select{width:auto;min-width:128px;padding:6px 8px;font-size:13px;border-radius:8px;min-height:32px}
+.actions .sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+.item{border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:12px;display:flex;gap:16px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.item .meta{flex:1;min-width:200px}
+.item .meta h3{margin-bottom:6px}
+.item .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
+.item .actions{flex-shrink:0}
+.toolbar{display:flex;gap:12px;align-items:center;margin-bottom:16px}
+.toolbar input{max-width:340px}
+.empty{color:var(--muted);font-size:14px;padding:8px 0}
+
+/* ---- Login ---- */
+.login-wrap{max-width:400px;margin:72px auto 0;padding:0 16px}
+.login-wrap .brand2{text-align:center;margin-bottom:24px}
+.login-wrap .brand2 .mark{width:64px;height:64px;border-radius:18px;background:var(--amber);color:#fff;font-size:34px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.login-wrap .brand2 h1{margin-top:14px}
+.login-wrap .brand2 p{color:var(--muted);font-size:14px;margin-top:4px}
+
+/* ---- Responsive ---- */
+@media(max-width:860px){
+  .shell{flex-direction:column}
+  .sidebar{width:100%;height:auto;position:static}
+  .brand{padding:14px 16px 10px}
+  .nav{flex-direction:row;overflow-x:auto;padding:0 8px 10px}
+  .nav button{width:auto;white-space:nowrap}
+  .nav button.active{box-shadow:inset 0 -3px 0 var(--amber)}
+  .sidebar .foot{display:none}
+  .content{padding:20px 16px 48px}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .grid2{grid-template-columns:1fr}
+}
+@media(max-width:480px){.stats{grid-template-columns:1fr 1fr;gap:12px}.stat{padding:16px}.stat b{font-size:24px}}
+</style>
+</head>
+<body>
+
+<!-- Login -->
+<div id="loginView" class="login-wrap">
+  <div class="brand2">
+    <div class="mark">Q</div>
+    <h1>Qalamix Admin</h1>
+    <p>Sign in to manage users, templates, stickers &amp; announcements.</p>
+  </div>
+  <div class="card">
+    <form id="loginForm">
+      <label for="username">Username</label>
+      <input id="username" type="text" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <div class="form-actions"><button class="btn btn-block" type="submit">Sign in</button></div>
+      <div id="loginErr" class="err"></div>
+    </form>
+  </div>
+</div>
+
+<!-- App -->
+<div id="appView" class="shell hidden">
+  <aside class="sidebar">
+    <div class="brand"><div class="mark">Q</div><div class="name">Qalamix<span>Admin panel</span></div></div>
+    <nav class="nav" id="mainNav">
+      <button data-tab="dashboard" class="active"><span class="dot"></span>Dashboard</button>
+      <button data-tab="users"><span class="dot"></span>Users</button>
+      <button data-tab="templates"><span class="dot"></span>Templates</button>
+      <button data-tab="stickers"><span class="dot"></span>Stickers</button>
+      <button data-tab="announcements"><span class="dot"></span>Announcements</button>
+      <button data-tab="security"><span class="dot"></span>Change password</button>
+    </nav>
+    <div class="foot"><button id="logoutBtn">Log out</button></div>
+  </aside>
+
+  <main class="content">
+    <div class="wrap">
+
+      <section id="tab-dashboard">
+        <div class="page-head"><h1>Dashboard</h1><p>Today at a glance</p></div>
+        <div class="stats">
+          <div class="stat"><b id="stTotal">–</b><span>Total users</span></div>
+          <div class="stat"><b id="stNew">–</b><span>New today</span></div>
+          <div class="stat"><b id="stActive">–</b><span>Active today</span></div>
+          <div class="stat accent"><b id="stPremium">–</b><span>Premium users</span></div>
+        </div>
+        <div class="card">
+          <h2>Welcome</h2>
+          <p class="sub">Manage users, grant premium access, upload templates &amp; sticker packs, and post announcements — they appear in the Qalamix app immediately.</p>
+          <div class="form-actions"><button class="btn-secondary" onclick="loadStats()">Refresh stats</button></div>
+        </div>
+      </section>
+
+      <section id="tab-users" class="hidden">
+        <div class="page-head"><h1>Users</h1><p>Search, grant premium or block accounts</p></div>
+        <div class="card">
+          <div class="toolbar"><input id="userSearch" type="text" placeholder="Search by name or email…" oninput="loadUsers()"></div>
+          <div class="table-wrap"><div id="usersList"></div></div>
+        </div>
+      </section>
+
+      <section id="tab-templates" class="hidden">
+        <div class="page-head"><h1>Templates</h1><p>Upload and manage the template catalog</p></div>
+        <div class="card">
+          <h2>Upload template</h2>
+          <form id="tplForm">
+            <div class="grid2">
+              <div><label for="tplName">Name</label><input id="tplName" name="name" type="text" required></div>
+              <div><label for="tplCat">Category</label><input id="tplCat" name="category" type="text" placeholder="e.g. Wedding" required></div>
+            </div>
+            <label for="tplFile">File</label><input id="tplFile" type="file" name="file" required>
+            <label class="check"><input type="checkbox" name="isPremium"> Premium only</label>
+            <div class="form-actions"><button class="btn" type="submit">Upload template</button></div>
+            <div id="tplMsg"></div>
+          </form>
+        </div>
+        <div class="card"><h2>Templates</h2><div id="tplList" style="margin-top:12px"></div></div>
+      </section>
+
+      <section id="tab-stickers" class="hidden">
+        <div class="page-head"><h1>Stickers</h1><p>Upload and manage sticker packs</p></div>
+        <div class="card">
+          <h2>Upload sticker pack</h2>
+          <form id="stkForm">
+            <div class="grid2">
+              <div><label for="stkName">Name</label><input id="stkName" name="name" type="text" required></div>
+              <div><label for="stkCat">Category</label><input id="stkCat" name="category" type="text" placeholder="e.g. Islamic" required></div>
+            </div>
+            <label for="stkFile">File (pack image / zip)</label><input id="stkFile" type="file" name="file" required>
+            <div class="form-actions"><button class="btn" type="submit">Upload sticker pack</button></div>
+            <div id="stkMsg"></div>
+          </form>
+        </div>
+        <div class="card"><h2>Sticker packs</h2><div id="stkList" style="margin-top:12px"></div></div>
+      </section>
+
+      <section id="tab-announcements" class="hidden">
+        <div class="page-head"><h1>Announcements</h1><p>Published announcements reach all app users</p></div>
+        <div class="card">
+          <h2>New announcement</h2>
+          <form id="annForm">
+            <label for="annTitle">Title</label><input id="annTitle" name="title" type="text" required>
+            <label for="annBody">Body</label><textarea id="annBody" name="body" required></textarea>
+            <div class="form-actions"><button class="btn" type="submit">Publish announcement</button></div>
+            <div id="annMsg"></div>
+          </form>
+        </div>
+        <div class="card"><h2>Announcements</h2><div id="annList" style="margin-top:12px"></div></div>
+      </section>
+
+      <section id="tab-security" class="hidden">
+        <div class="page-head"><h1>Change password</h1><p>Your admin sign-in password</p></div>
+        <div class="card">
+          <form id="pwForm">
+            <label for="pwCurrent">Current password</label>
+            <input id="pwCurrent" type="password" autocomplete="current-password" required>
+            <label for="pwNew">New password</label>
+            <input id="pwNew" type="password" autocomplete="new-password" required>
+            <label for="pwConfirm">Confirm new password</label>
+            <input id="pwConfirm" type="password" autocomplete="new-password" required>
+            <div class="form-actions"><button class="btn" type="submit">Change password</button></div>
+            <div id="pwMsg"></div>
+          </form>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<script>
+const API = '/api/qalamix/admin';
+let token = localStorage.getItem('qalamix_admin_token') || '';
+const $ = id => document.getElementById(id);
+const PLAN_LABELS = { monthly:'Monthly', quarterly:'3 months', halfyearly:'6 months', yearly:'Yearly', lifetime:'Lifetime', custom:'Custom' };
+function headers(json){ const h={}; if(json) h['Content-Type']='application/json'; if(token) h['Authorization']='Bearer '+token; return h; }
+async function api(path, opts){
+  opts = opts || {};
+  opts.headers = Object.assign(headers(), opts.headers || {});
+  const r = await fetch(API + path, opts);
+  if (r.status === 401) { doLogout(); throw new Error('Session expired — please sign in again.'); }
+  const t = await r.text();
+  let j; try { j = JSON.parse(t); } catch(e){ j = { error: t || ('HTTP ' + r.status) }; }
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+function showApp(){ $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden'); }
+function doLogout(){ token=''; localStorage.removeItem('qalamix_admin_token'); $('appView').classList.add('hidden'); $('loginView').classList.remove('hidden'); }
+$('logoutBtn').onclick = doLogout;
+$('loginForm').onsubmit = async e => {
+  e.preventDefault(); $('loginErr').textContent='';
+  try {
+    const j = await api('/login', { method:'POST', headers:headers(true), body: JSON.stringify({ username:$('username').value.trim(), password:$('password').value }) });
+    token = j.token; localStorage.setItem('qalamix_admin_token', token);
+    showApp(); loadStats(); loadUsers(); loadTemplates(); loadStickers(); loadAnnouncements();
+  } catch(err){ $('loginErr').textContent = err.message; }
+};
+document.querySelectorAll('#mainNav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#mainNav button').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active');
+  ['dashboard','users','templates','stickers','announcements','security'].forEach(t=>$('tab-'+t).classList.toggle('hidden', t!==b.dataset.tab));
+});
+async function loadStats(){ try{ const s=await api('/stats'); $('stTotal').textContent=s.totalUsers; $('stNew').textContent=s.newToday; $('stActive').textContent=s.activeToday; $('stPremium').textContent=s.premiumCount; }catch(e){} }
+function esc(s){ return String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function planLabel(p){ return PLAN_LABELS[p] || (p ? p : '—'); }
+function premiumText(u){
+  if(!u.premium) return '<span class="muted">Free</span>';
+  if(u.premiumPlan==='lifetime' || !u.premiumUntil) return '<span class="pill amber">Premium · Lifetime</span>';
+  return '<span class="pill amber">Premium · '+esc(planLabel(u.premiumPlan))+'</span><br><span class="sub">until '+esc((u.premiumUntil||'').slice(0,10))+'</span>';
+}
+async function loadUsers(){
+  const q = $('userSearch').value || '';
+  try{
+    const list = await api('/users?search='+encodeURIComponent(q));
+    if(!list.length){ $('usersList').innerHTML='<p class="empty">No users found.</p>'; return; }
+    $('usersList').innerHTML = '<table><tr><th>User</th><th>Plan</th><th>Status</th><th>Joined</th><th>Actions</th></tr>' + list.map(u=>`<tr>
+      <td><b>${esc(u.name)}</b><br><span class="sub">${esc(u.email)}</span></td>
+      <td>${premiumText(u)}</td>
+      <td>${u.blocked?'<span class="pill red">Blocked</span>':'<span class="pill green">Active</span>'}</td>
+      <td class="sub">${esc((u.createdAt||'').slice(0,10))}<br>last active ${esc((u.lastActiveAt||'').slice(0,10)||'—')}</td>
+      <td><div class="actions">
+        <select id="plan-${u.id}" title="Premium plan">
+          <option value="monthly">Monthly</option>
+          <option value="quarterly">3 months</option>
+          <option value="halfyearly">6 months</option>
+          <option value="yearly">Yearly</option>
+          <option value="lifetime">Lifetime</option>
+        </select>
+        <button class="btn-secondary" onclick="setPremium('${u.id}',true)">Grant premium</button>
+        ${u.premium?'<button class="btn-secondary" onclick="setPremium(\''+u.id+'\',false)">Remove</button>':''}
+        <span class="sep"></span>
+        <button class="btn-secondary" onclick="setBlock('${u.id}',${!u.blocked})">${u.blocked?'Unblock':'Block'}</button>
+        <button class="btn-danger" onclick="delUser('${u.id}','${esc(u.name)}')">Delete</button>
+      </div></td></tr>`).join('') + '</table>';
+  }catch(e){ $('usersList').innerHTML='<p class="err">'+esc(e.message)+'</p>'; }
+}
+async function setPremium(id, premium){
+  const plan = premium ? ($('plan-'+id)?.value || 'monthly') : null;
+  try{ await api('/users/'+id+'/premium', { method:'POST', headers:headers(true), body: JSON.stringify({ premium, plan }) }); loadUsers(); loadStats(); }
+  catch(e){ alert(e.message); }
+}
+async function setBlock(id, blocked){
+  try{ await api('/users/'+id+'/block', { method:'POST', headers:headers(true), body: JSON.stringify({ blocked }) }); loadUsers(); }
+  catch(e){ alert(e.message); }
+}
+async function delUser(id, name){
+  if(!confirm('Delete user '+name+' permanently? This cannot be undone.')) return;
+  try{ await api('/users/'+id, { method:'DELETE', headers:headers() }); loadUsers(); loadStats(); }
+  catch(e){ alert(e.message); }
+}
+async function loadTemplates(){
+  try{
+    const list = await api('/templates');
+    $('tplList').innerHTML = list.length ? list.map(t=>`<div class="item"><div class="meta"><h3>${esc(t.name)}</h3>
+      <div class="tags"><span class="pill grey">${esc(t.category)}</span> ${t.isPremium?'<span class="pill amber">Premium</span>':''} ${t.enabled?'<span class="pill green">Enabled</span>':'<span class="pill red">Disabled</span>'}</div></div>
+      <div class="actions"><button class="btn-link" onclick="downloadTpl('${t.id}',${!!t.isPremium},'${esc(t.fileUrl)}')">Download</button>
+      <button class="btn-secondary" onclick="toggleTpl('${t.id}',${!t.enabled})">${t.enabled?'Disable':'Enable'}</button>
+      <button class="btn-danger" onclick="delTpl('${t.id}')">Delete</button></div></div>`).join('') : '<p class="empty">No templates yet.</p>';
+  }catch(e){ $('tplList').innerHTML='<p class="err">'+esc(e.message)+'</p>'; }
+}
+async function toggleTpl(id, enabled){ try{ await api('/templates/'+id,{method:'PATCH',headers:headers(true),body:JSON.stringify({enabled})}); loadTemplates(); }catch(e){ alert(e.message); } }
+async function downloadTpl(id, isPremium, fileUrl){
+  if(!isPremium){ window.open(fileUrl,'_blank'); return; }
+  try{
+    const r = await fetch('/api/qalamix/templates/'+id+'/signed-url', { headers: headers() });
+    if(!r.ok) throw new Error((await r.json()).error || ('HTTP '+r.status));
+    const j = await r.json();
+    window.open(j.url,'_blank');
+  }catch(e){ alert(e.message); }
+}
+async function delTpl(id){ if(!confirm('Delete this template permanently?')) return; try{ await api('/templates/'+id,{method:'DELETE',headers:headers()}); loadTemplates(); }catch(e){ alert(e.message); } }
+$('tplForm').onsubmit = async e => {
+  e.preventDefault(); $('tplMsg').textContent='';
+  try{ const fd=new FormData(e.target); const r=await fetch(API+'/templates',{method:'POST',headers:headers(),body:fd}); if(!r.ok) throw new Error((await r.json()).error||('HTTP '+r.status)); $('tplMsg').innerHTML='<p class="ok">Uploaded.</p>'; e.target.reset(); loadTemplates(); }
+  catch(err){ $('tplMsg').innerHTML='<p class="err">'+esc(err.message)+'</p>'; }
+};
+async function loadStickers(){
+  try{
+    const list = await api('/stickers');
+    $('stkList').innerHTML = list.length ? list.map(s=>`<div class="item"><div class="meta"><h3>${esc(s.name)}</h3>
+      <div class="tags"><span class="pill grey">${esc(s.category)}</span> ${s.enabled?'<span class="pill green">Enabled</span>':'<span class="pill red">Disabled</span>'}</div></div>
+      <div class="actions"><a class="btn-link" href="${esc(s.fileUrl)}" target="_blank" rel="noopener">Download</a>
+      <button class="btn-secondary" onclick="toggleStk('${s.id}',${!s.enabled})">${s.enabled?'Disable':'Enable'}</button>
+      <button class="btn-danger" onclick="delStk('${s.id}')">Delete</button></div></div>`).join('') : '<p class="empty">No sticker packs yet.</p>';
+  }catch(e){ $('stkList').innerHTML='<p class="err">'+esc(e.message)+'</p>'; }
+}
+async function toggleStk(id, enabled){ try{ await api('/stickers/'+id,{method:'PATCH',headers:headers(true),body:JSON.stringify({enabled})}); loadStickers(); }catch(e){ alert(e.message); } }
+async function delStk(id){ if(!confirm('Delete this sticker pack permanently?')) return; try{ await api('/stickers/'+id,{method:'DELETE',headers:headers()}); loadStickers(); }catch(e){ alert(e.message); } }
+$('stkForm').onsubmit = async e => {
+  e.preventDefault(); $('stkMsg').textContent='';
+  try{ const fd=new FormData(e.target); const r=await fetch(API+'/stickers',{method:'POST',headers:headers(),body:fd}); if(!r.ok) throw new Error((await r.json()).error||('HTTP '+r.status)); $('stkMsg').innerHTML='<p class="ok">Uploaded.</p>'; e.target.reset(); loadStickers(); }
+  catch(err){ $('stkMsg').innerHTML='<p class="err">'+esc(err.message)+'</p>'; }
+};
+async function loadAnnouncements(){
+  try{
+    const list = await api('/announcements');
+    $('annList').innerHTML = list.length ? list.map(a=>`<div class="item"><div class="meta"><h3>${esc(a.title)}</h3><p class="sub">${esc(a.body)}</p><p class="muted" style="margin-top:6px">${esc((a.createdAt||'').slice(0,10))}</p></div><div class="actions"><button class="btn-danger" onclick="delAnn('${a.id}')">Delete</button></div></div>`).join('') : '<p class="empty">No announcements yet.</p>';
+  }catch(e){ $('annList').innerHTML='<p class="err">'+esc(e.message)+'</p>'; }
+}
+async function delAnn(id){ if(!confirm('Delete this announcement?')) return; try{ await api('/announcements/'+id,{method:'DELETE',headers:headers()}); loadAnnouncements(); }catch(e){ alert(e.message); } }
+$('annForm').onsubmit = async e => {
+  e.preventDefault(); $('annMsg').textContent='';
+  const fd = new FormData(e.target);
+  try{ await api('/announcements',{method:'POST',headers:headers(true),body:JSON.stringify({title:fd.get('title'),body:fd.get('body')})}); $('annMsg').innerHTML='<p class="ok">Published.</p>'; e.target.reset(); loadAnnouncements(); }
+  catch(err){ $('annMsg').innerHTML='<p class="err">'+esc(err.message)+'</p>'; }
+};
+$('pwForm').onsubmit = async e => {
+  e.preventDefault(); $('pwMsg').textContent='';
+  const cur = $('pwCurrent').value, nw = $('pwNew').value, cf = $('pwConfirm').value;
+  if (nw !== cf) { $('pwMsg').innerHTML='<p class="err">New passwords do not match.</p>'; return; }
+  try{ await api('/change-password',{method:'POST',headers:headers(true),body:JSON.stringify({currentPassword:cur,newPassword:nw})}); $('pwMsg').innerHTML='<p class="ok">Password changed.</p>'; e.target.reset(); }
+  catch(err){ $('pwMsg').innerHTML='<p class="err">'+esc(err.message)+'</p>'; }
+};
+if (token) { showApp(); loadStats(); loadUsers(); loadTemplates(); loadStickers(); loadAnnouncements(); }
+</script>
+</body>
+</html>

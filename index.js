@@ -1,0 +1,529 @@
+'use strict';
+/* Qalamix online backend — Express + JSON file storage.
+ * Serves: public user API under /api/qalamix/*, admin API under
+ * /api/qalamix/admin/*, and the admin panel SPA at /admin.
+ * Apache reverse-proxies /api/qalamix/* and /admin to this service (port 3020).
+ */
+const express = require('express');
+const cors = require('cors');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const multer = require('multer');
+
+const PORT = process.env.PORT || 3020;
+const HOST = '127.0.0.1';
+const BASE_DIR = __dirname;
+const DATA_DIR = path.join(BASE_DIR, 'data');
+const UPLOAD_DIR = path.join(BASE_DIR, 'uploads');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+// ---- JWT secret: generated once, persisted server-side only (0600) ----
+const SECRET_FILE = path.join(DATA_DIR, 'jwt-secret.txt');
+let JWT_SECRET = process.env.JWT_SECRET || null;
+if (!JWT_SECRET) {
+  if (fs.existsSync(SECRET_FILE)) {
+    JWT_SECRET = fs.readFileSync(SECRET_FILE, 'utf8').trim();
+  } else {
+    JWT_SECRET = crypto.randomBytes(48).toString('hex');
+    fs.writeFileSync(SECRET_FILE, JWT_SECRET, { mode: 0o600 });
+  }
+}
+
+// ---- Tiny JSON store ----
+function load(name, fallback) {
+  const f = path.join(DATA_DIR, name);
+  try {
+    if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
+  } catch (e) { console.error('load', name, e.message); }
+  return fallback;
+}
+function save(name, data) {
+  const f = path.join(DATA_DIR, name);
+  const tmp = f + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.renameSync(tmp, f);
+}
+let users = load('users.json', []);
+let templates = load('templates.json', []);
+let stickers = load('stickers.json', []);
+let announcements = load('announcements.json', []);
+let admins = load('admins.json', []);
+
+function persistUsers() { save('users.json', users); }
+function persistAdmins() { save('admins.json', admins); }
+function persistTemplates() { save('templates.json', templates); }
+function persistStickers() { save('stickers.json', stickers); }
+function persistAnnouncements() { save('announcements.json', announcements); }
+
+// ---- Seed sample content: a large template catalog generated programmatically.
+// Only ~5 basic templates are FREE; the large majority are PREMIUM (isPremium).
+// Files are simple generated SVG placeholders — nothing copied from app assets.
+const SEED_TEMPLATES = [
+  // FREE basics (5)
+  { name: 'Simple Birthday Card', category: 'Birthday', premium: false },
+  { name: 'Eid Mubarak Poster', category: 'Festive', premium: false },
+  { name: 'Thank You Note', category: 'Greeting', premium: false },
+  { name: 'Business Card Classic', category: 'Business', premium: false },
+  { name: 'Good Morning Wishes', category: 'Greeting', premium: false },
+  // PREMIUM
+  { name: 'Wedding Invitation Gold', category: 'Wedding', premium: true },
+  { name: 'Wedding Invitation Floral', category: 'Wedding', premium: true },
+  { name: 'Nikah Ceremony Card', category: 'Wedding', premium: true },
+  { name: 'Engagement Announcement', category: 'Wedding', premium: true },
+  { name: 'Mehndi Night Poster', category: 'Wedding', premium: true },
+  { name: 'Birthday Bash Neon', category: 'Birthday', premium: true },
+  { name: 'Birthday Balloons Gold', category: 'Birthday', premium: true },
+  { name: 'Kids Birthday Party', category: 'Birthday', premium: true },
+  { name: 'Ramadan Kareem Poster', category: 'Islamic', premium: true },
+  { name: 'Islamic Calligraphy Art', category: 'Islamic', premium: true },
+  { name: 'Jummah Mubarak Design', category: 'Islamic', premium: true },
+  { name: 'Quran Quote Frame', category: 'Islamic', premium: true },
+  { name: 'Eid ul Adha Greetings', category: 'Festive', premium: true },
+  { name: 'Diwali Lights Poster', category: 'Festive', premium: true },
+  { name: 'New Year Celebration', category: 'Festive', premium: true },
+  { name: 'Pakistan Day Poster', category: 'Festive', premium: true },
+  { name: 'Independence Day Design', category: 'Festive', premium: true },
+  { name: 'Restaurant Menu Elegant', category: 'Business', premium: true },
+  { name: 'Shop Opening Flyer', category: 'Business', premium: true },
+  { name: 'Real Estate Listing', category: 'Business', premium: true },
+  { name: 'Sale Offer Banner', category: 'Business', premium: true },
+  { name: 'Job Ad Poster', category: 'Business', premium: true },
+  { name: 'School Admission Flyer', category: 'Education', premium: true },
+  { name: 'Exam Result Card', category: 'Education', premium: true },
+  { name: 'Graduation Day Poster', category: 'Education', premium: true },
+  { name: 'Tuition Academy Ad', category: 'Education', premium: true },
+  { name: 'Instagram Post Minimal', category: 'Social', premium: true },
+  { name: 'Instagram Story Promo', category: 'Social', premium: true },
+  { name: 'YouTube Thumbnail Bold', category: 'Social', premium: true },
+  { name: 'Facebook Cover Design', category: 'Social', premium: true },
+  { name: 'WhatsApp Status Frame', category: 'Social', premium: true },
+  { name: 'Get Well Soon Card', category: 'Greeting', premium: true },
+  { name: 'Congratulations Card', category: 'Greeting', premium: true },
+  { name: 'Anniversary Gold Card', category: 'Greeting', premium: true },
+  { name: 'Baby Shower Invite', category: 'Greeting', premium: true },
+  { name: 'Farewell Party Poster', category: 'Greeting', premium: true },
+];
+const PALETTE = ['#F59E0B', '#B45309', '#1F2937', '#7C3AED', '#0E7490', '#BE185D', '#166534', '#9D174D', '#1E40AF', '#92400E'];
+function escXml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function seedSvg(t, i) {
+  const c = PALETTE[i % PALETTE.length];
+  const c2 = PALETTE[(i + 3) % PALETTE.length];
+  const words = t.name.split(' ');
+  const mid = Math.ceil(words.length / 2);
+  const line1 = words.slice(0, mid).join(' ');
+  const line2 = words.slice(mid).join(' ');
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" viewBox="0 0 800 1000">'
+    + '<rect width="800" height="1000" fill="' + c + '"/>'
+    + '<circle cx="650" cy="150" r="180" fill="' + c2 + '" opacity="0.35"/>'
+    + '<circle cx="120" cy="850" r="150" fill="#ffffff" opacity="0.12"/>'
+    + '<rect x="40" y="40" width="720" height="920" rx="24" fill="none" stroke="#ffffff" stroke-width="4" opacity="0.5"/>'
+    + '<text x="400" y="430" font-family="sans-serif" font-size="58" font-weight="bold" fill="#ffffff" text-anchor="middle">' + escXml(line1) + '</text>'
+    + (line2 ? '<text x="400" y="510" font-family="sans-serif" font-size="58" font-weight="bold" fill="#ffffff" text-anchor="middle">' + escXml(line2) + '</text>' : '')
+    + '<text x="400" y="600" font-family="sans-serif" font-size="28" fill="#ffffff" text-anchor="middle" opacity="0.85">' + escXml(t.category) + (t.premium ? '  •  Premium' : '  •  Free') + '</text>'
+    + '<text x="400" y="900" font-family="sans-serif" font-size="24" fill="#ffffff" text-anchor="middle" opacity="0.7">Qalamix Sample Template</text></svg>';
+}
+function seedIfEmpty() {
+  if (templates.length === 0) {
+    const now = new Date().toISOString();
+    SEED_TEMPLATES.forEach((s, i) => {
+      const file = 'tpl-' + String(i + 1).padStart(2, '0') + '.svg';
+      const fp = path.join(UPLOAD_DIR, file);
+      if (!fs.existsSync(fp)) fs.writeFileSync(fp, seedSvg(s, i));
+      templates.push({ id: crypto.randomUUID(), name: s.name, category: s.category, file, originalName: file, mimeType: 'image/svg+xml', size: fs.statSync(fp).size, isPremium: s.premium, enabled: true, createdAt: now });
+    });
+    persistTemplates();
+    console.log('seeded ' + templates.length + ' templates (' + templates.filter(t => !t.isPremium).length + ' free, ' + templates.filter(t => t.isPremium).length + ' premium)');
+  }
+  if (stickers.length === 0) {
+    const f = 'seed-islamic-stickers.svg';
+    if (fs.existsSync(path.join(UPLOAD_DIR, f))) {
+      stickers.push({ id: crypto.randomUUID(), name: 'Islamic Calligraphy Pack', category: 'Islamic', file: f, originalName: f, mimeType: 'image/svg+xml', size: fs.statSync(path.join(UPLOAD_DIR, f)).size, enabled: true, createdAt: new Date().toISOString() });
+      persistStickers();
+    }
+  }
+}
+seedIfEmpty();
+
+// ---- Helpers ----
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true }));
+
+function todayStr(d) { return (d || new Date()).toISOString().slice(0, 10); }
+function effectivePremium(u) {
+  if (!u.premium) return false;
+  if (u.premiumUntil && new Date(u.premiumUntil) < new Date()) return false;
+  return true;
+}
+function publicUser(u) {
+  return { id: u.id, name: u.name, email: u.email, premium: effectivePremium(u), premiumUntil: u.premiumUntil || null, premiumPlan: u.premiumPlan || null };
+}
+function adminUserView(u) {
+  return { id: u.id, name: u.name, email: u.email, premium: effectivePremium(u), premiumUntil: u.premiumUntil || null, premiumPlan: u.premiumPlan || null, blocked: !!u.blocked, createdAt: u.createdAt, lastActiveAt: u.lastActiveAt || null };
+}
+function baseUrl(req) {
+  const host = req.get('host') || 'api.traceverisys.com';
+  const scheme = host.includes('traceverisys.com') ? 'https' : req.protocol;
+  return scheme + '://' + host;
+}
+function templateView(t, req) {
+  // PREMIUM templates: fileUrl is the SIGNED-URL endpoint, never a direct file
+  // path — the app must call it (with the user's Bearer token) to get a
+  // short-lived download link. thumbnailUrl is null: no preview of the real
+  // file is exposed publicly; the app shows a locked placeholder instead.
+  // FREE templates: plain direct download, thumbnail = the file itself.
+  if (t.isPremium) {
+    return { id: t.id, name: t.name, category: t.category, thumbnailUrl: null, fileUrl: baseUrl(req) + '/api/qalamix/templates/' + t.id + '/signed-url', isPremium: true, enabled: !!t.enabled };
+  }
+  const dl = baseUrl(req) + '/api/qalamix/templates/' + t.id + '/download';
+  return { id: t.id, name: t.name, category: t.category, thumbnailUrl: dl, fileUrl: dl, isPremium: false, enabled: !!t.enabled };
+}
+function stickerView(s, req) {
+  const dl = baseUrl(req) + '/api/qalamix/stickers/' + s.id + '/download';
+  return { id: s.id, name: s.name, category: s.category, thumbnailUrl: dl, fileUrl: dl, enabled: !!s.enabled };
+}
+function signToken(payload) {
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: '30d' });
+}
+function authUser(req, res, next) {
+  const h = req.get('Authorization') || '';
+  const m = h.match(/^Bearer\s+(.+)$/);
+  if (!m) return res.status(401).json({ error: 'Missing token' });
+  try {
+    const p = jwt.verify(m[1], JWT_SECRET);
+    if (p.role !== 'user') return res.status(401).json({ error: 'Invalid token' });
+    const u = users.find(x => x.id === p.sub);
+    if (!u) return res.status(401).json({ error: 'User not found' });
+    if (u.blocked) return res.status(403).json({ error: 'Account blocked' });
+    req.user = u;
+    next();
+  } catch (e) { return res.status(401).json({ error: 'Invalid or expired token' }); }
+}
+function authAdmin(req, res, next) {
+  const h = req.get('Authorization') || '';
+  const m = h.match(/^Bearer\s+(.+)$/);
+  if (!m) return res.status(401).json({ error: 'Missing token' });
+  try {
+    const p = jwt.verify(m[1], JWT_SECRET);
+    if (p.role !== 'admin') return res.status(401).json({ error: 'Invalid token' });
+    const a = admins.find(x => x.username === p.sub);
+    if (!a) return res.status(401).json({ error: 'Admin not found' });
+    req.admin = a;
+    next();
+  } catch (e) { return res.status(401).json({ error: 'Invalid or expired token' }); }
+}
+function touchActive(u) {
+  u.lastActiveAt = new Date().toISOString();
+  persistUsers();
+}
+
+// ---- Public auth ----
+app.post('/api/qalamix/auth/register', (req, res) => {
+  const { name, email, password } = req.body || {};
+  if (!name || !email || !password) return res.status(400).json({ error: 'name, email and password are required' });
+  if (String(password).length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
+  const em = String(email).trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return res.status(400).json({ error: 'Invalid email' });
+  if (users.some(u => u.email.toLowerCase() === em)) return res.status(400).json({ error: 'Email already registered' });
+  const now = new Date().toISOString();
+  const u = { id: crypto.randomUUID(), name: String(name).trim(), email: em, passwordHash: bcrypt.hashSync(String(password), 10), premium: false, premiumUntil: null, blocked: false, createdAt: now, lastActiveAt: now };
+  users.push(u);
+  persistUsers();
+  const token = signToken({ sub: u.id, role: 'user' });
+  res.status(201).json({ token, user: publicUser(u) });
+});
+
+app.post('/api/qalamix/auth/login', (req, res) => {
+  const { email, password } = req.body || {};
+  if (!email || !password) return res.status(400).json({ error: 'email and password are required' });
+  const u = users.find(x => x.email.toLowerCase() === String(email).trim().toLowerCase());
+  if (!u || !bcrypt.compareSync(String(password), u.passwordHash)) return res.status(401).json({ error: 'Invalid email or password' });
+  if (u.blocked) return res.status(403).json({ error: 'Account blocked' });
+  touchActive(u);
+  const token = signToken({ sub: u.id, role: 'user' });
+  res.json({ token, user: publicUser(u) });
+});
+
+app.get('/api/qalamix/me', authUser, (req, res) => {
+  touchActive(req.user);
+  res.json(publicUser(req.user));
+});
+
+// ---- Public content ----
+app.get('/api/qalamix/announcements', (req, res) => {
+  const list = [...announcements].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  res.json(list.map(a => ({ id: a.id, title: a.title, body: a.body, createdAt: a.createdAt })));
+});
+
+app.get('/api/qalamix/templates', (req, res) => {
+  res.json(templates.filter(t => t.enabled).map(t => templateView(t, req)));
+});
+
+// Signed download link for a PREMIUM template (valid 5 minutes, bound to this
+// template only). Caller must be a logged-in premium user, or an admin.
+// Returns { url, expiresAt, expiresIn } — the app then GETs `url` (no auth
+// header needed; the signature is in the query string).
+app.get('/api/qalamix/templates/:id/signed-url', (req, res) => {
+  const t = templates.find(x => x.id === req.params.id);
+  if (!t || !t.enabled) return res.status(404).json({ error: 'Template not found' });
+  if (!t.isPremium) {
+    // Free templates need no signature — hand back the plain download URL.
+    return res.json({ url: baseUrl(req) + '/api/qalamix/templates/' + t.id + '/download', expiresAt: null, expiresIn: null });
+  }
+  const h = req.get('Authorization') || '';
+  const m = h.match(/^Bearer\s+(.+)$/);
+  if (!m) return res.status(401).json({ error: 'Login required for premium templates' });
+  try {
+    const p = jwt.verify(m[1], JWT_SECRET);
+    if (p.role === 'admin') {
+      if (!admins.some(a => a.username === p.sub)) return res.status(401).json({ error: 'Admin not found' });
+    } else if (p.role === 'user') {
+      const u = users.find(x => x.id === p.sub);
+      if (!u) return res.status(401).json({ error: 'User not found' });
+      if (u.blocked) return res.status(403).json({ error: 'Account blocked' });
+      if (!effectivePremium(u)) return res.status(403).json({ error: 'Premium subscription required for this template' });
+    } else {
+      return res.status(401).json({ error: 'Invalid token' });
+    }
+  } catch (e) { return res.status(401).json({ error: 'Invalid or expired token' }); }
+  const sig = jwt.sign({ purpose: 'template-download', tid: t.id, nonce: crypto.randomUUID() }, JWT_SECRET, { expiresIn: '5m' });
+  const url = baseUrl(req) + '/api/qalamix/templates/' + t.id + '/download?sig=' + encodeURIComponent(sig);
+  res.json({ url, expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(), expiresIn: 300 });
+});
+
+app.get('/api/qalamix/templates/:id/download', (req, res) => {
+  const t = templates.find(x => x.id === req.params.id);
+  if (!t || !t.enabled) return res.status(404).json({ error: 'Template not found' });
+  // PREMIUM templates: ONLY via a short-lived signed link (?sig=...).
+  // A bare/direct URL, or a plain user Bearer token, does NOT work.
+  // FREE templates: downloadable by anyone, logged in or not.
+  if (t.isPremium) {
+    const sig = (req.query.sig || '').toString();
+    if (!sig) return res.status(403).json({ error: 'Premium template requires a signed download link — request one via the signed-url endpoint' });
+    try {
+      const p = jwt.verify(sig, JWT_SECRET);
+      if (p.purpose !== 'template-download' || p.tid !== t.id) return res.status(403).json({ error: 'Invalid download link' });
+    } catch (e) { return res.status(403).json({ error: 'Expired or invalid download link' }); }
+  }
+  const fp = path.join(UPLOAD_DIR, t.file);
+  if (!fs.existsSync(fp)) return res.status(404).json({ error: 'File missing' });
+  res.setHeader('Content-Disposition', 'attachment; filename="' + (t.originalName || t.file) + '"');
+  res.sendFile(fp);
+});
+
+app.get('/api/qalamix/stickers', (req, res) => {
+  res.json(stickers.filter(s => s.enabled).map(s => stickerView(s, req)));
+});
+
+app.get('/api/qalamix/stickers/:id/download', (req, res) => {
+  const s = stickers.find(x => x.id === req.params.id);
+  if (!s || !s.enabled) return res.status(404).json({ error: 'Sticker pack not found' });
+  const fp = path.join(UPLOAD_DIR, s.file);
+  if (!fs.existsSync(fp)) return res.status(404).json({ error: 'File missing' });
+  res.setHeader('Content-Disposition', 'attachment; filename="' + (s.originalName || s.file) + '"');
+  res.sendFile(fp);
+});
+
+app.get('/api/qalamix/health', (req, res) => res.json({ ok: true, service: 'qalamix-backend' }));
+
+// ---- Uploads ----
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, UPLOAD_DIR),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase().replace(/[^a-z0-9.]/g, '') || '.bin';
+    cb(null, crypto.randomUUID() + ext);
+  },
+});
+const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024 } });
+
+// ---- Admin auth ----
+app.post('/api/qalamix/admin/login', (req, res) => {
+  const { username, password } = req.body || {};
+  if (!username || !password) return res.status(400).json({ error: 'username and password are required' });
+  const a = admins.find(x => x.username === String(username).trim());
+  if (!a || !bcrypt.compareSync(String(password), a.passwordHash)) return res.status(401).json({ error: 'Invalid username or password' });
+  const token = signToken({ sub: a.username, role: 'admin' });
+  res.json({ token, admin: { username: a.username } });
+});
+
+// Change the signed-in admin's own password. Requires a valid admin token;
+// verifies the current password first, then stores only the new bcrypt hash.
+app.post('/api/qalamix/admin/change-password', authAdmin, (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (!currentPassword || !newPassword) return res.status(400).json({ error: 'currentPassword and newPassword are required' });
+  if (String(newPassword).length < 6) return res.status(400).json({ error: 'New password must be at least 6 characters' });
+  if (!bcrypt.compareSync(String(currentPassword), req.admin.passwordHash)) return res.status(401).json({ error: 'Current password is incorrect' });
+  req.admin.passwordHash = bcrypt.hashSync(String(newPassword), 10);
+  persistAdmins();
+  res.json({ ok: true });
+});
+
+// ---- Admin: stats & users ----
+app.get('/api/qalamix/admin/stats', authAdmin, (req, res) => {
+  const today = todayStr();
+  res.json({
+    totalUsers: users.length,
+    newToday: users.filter(u => todayStr(new Date(u.createdAt)) === today).length,
+    activeToday: users.filter(u => u.lastActiveAt && todayStr(new Date(u.lastActiveAt)) === today).length,
+    premiumCount: users.filter(u => effectivePremium(u)).length,
+  });
+});
+
+app.get('/api/qalamix/admin/users', authAdmin, (req, res) => {
+  const q = (req.query.search || '').toString().trim().toLowerCase();
+  let list = [...users].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  if (q) list = list.filter(u => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q));
+  res.json(list.map(adminUserView));
+});
+
+// Premium plans: duration in months (lifetime = no expiry). Granting premium
+// with a plan sets premiumUntil from today; an explicit `until` date means
+// a custom plan. Removing premium clears plan and expiry.
+const PREMIUM_PLANS = { monthly: 1, quarterly: 3, halfyearly: 6, yearly: 12, lifetime: 0 };
+app.post('/api/qalamix/admin/users/:id/premium', authAdmin, (req, res) => {
+  const u = users.find(x => x.id === req.params.id);
+  if (!u) return res.status(404).json({ error: 'User not found' });
+  const premium = !!req.body.premium;
+  if (!premium) {
+    u.premium = false; u.premiumUntil = null; u.premiumPlan = null;
+    persistUsers();
+    return res.json(adminUserView(u));
+  }
+  const plan = String(req.body.plan || '').trim();
+  const until = req.body.until || req.body.premiumUntil || null;
+  if (plan && Object.prototype.hasOwnProperty.call(PREMIUM_PLANS, plan)) {
+    u.premiumPlan = plan;
+    if (plan === 'lifetime') u.premiumUntil = null;
+    else { const d = new Date(); d.setMonth(d.getMonth() + PREMIUM_PLANS[plan]); u.premiumUntil = d.toISOString(); }
+  } else if (until) {
+    u.premiumPlan = 'custom';
+    u.premiumUntil = new Date(until).toISOString();
+  } else {
+    u.premiumPlan = 'lifetime';
+    u.premiumUntil = null;
+  }
+  u.premium = true;
+  persistUsers();
+  res.json(adminUserView(u));
+});
+
+app.post('/api/qalamix/admin/users/:id/block', authAdmin, (req, res) => {
+  const u = users.find(x => x.id === req.params.id);
+  if (!u) return res.status(404).json({ error: 'User not found' });
+  u.blocked = !!req.body.blocked;
+  persistUsers();
+  res.json(adminUserView(u));
+});
+
+app.delete('/api/qalamix/admin/users/:id', authAdmin, (req, res) => {
+  const i = users.findIndex(x => x.id === req.params.id);
+  if (i === -1) return res.status(404).json({ error: 'User not found' });
+  users.splice(i, 1);
+  persistUsers();
+  res.json({ ok: true });
+});
+
+// ---- Admin: templates ----
+app.get('/api/qalamix/admin/templates', authAdmin, (req, res) => {
+  res.json(templates.map(t => templateView(t, req)));
+});
+app.post('/api/qalamix/admin/templates', authAdmin, upload.single('file'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'file is required (multipart field "file")' });
+  const name = (req.body.name || '').toString().trim() || req.file.originalname;
+  const category = (req.body.category || '').toString().trim() || 'General';
+  const isPremium = req.body.isPremium === true || req.body.isPremium === 'true' || req.body.isPremium === '1';
+  const t = { id: crypto.randomUUID(), name, category, file: req.file.filename, originalName: req.file.originalname, mimeType: req.file.mimetype, size: req.file.size, isPremium, enabled: true, createdAt: new Date().toISOString() };
+  templates.push(t);
+  persistTemplates();
+  res.status(201).json(templateView(t, req));
+});
+app.patch('/api/qalamix/admin/templates/:id', authAdmin, (req, res) => {
+  const t = templates.find(x => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: 'Template not found' });
+  if (typeof req.body.enabled === 'boolean') t.enabled = req.body.enabled;
+  if (typeof req.body.name === 'string' && req.body.name.trim()) t.name = req.body.name.trim();
+  if (typeof req.body.category === 'string' && req.body.category.trim()) t.category = req.body.category.trim();
+  if (typeof req.body.isPremium === 'boolean') t.isPremium = req.body.isPremium;
+  persistTemplates();
+  res.json(templateView(t, req));
+});
+app.delete('/api/qalamix/admin/templates/:id', authAdmin, (req, res) => {
+  const i = templates.findIndex(x => x.id === req.params.id);
+  if (i === -1) return res.status(404).json({ error: 'Template not found' });
+  const [t] = templates.splice(i, 1);
+  persistTemplates();
+  try { fs.unlinkSync(path.join(UPLOAD_DIR, t.file)); } catch (e) { /* already gone */ }
+  res.json({ ok: true });
+});
+
+// ---- Admin: stickers ----
+app.get('/api/qalamix/admin/stickers', authAdmin, (req, res) => {
+  res.json(stickers.map(s => stickerView(s, req)));
+});
+app.post('/api/qalamix/admin/stickers', authAdmin, upload.single('file'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'file is required (multipart field "file")' });
+  const name = (req.body.name || '').toString().trim() || req.file.originalname;
+  const category = (req.body.category || '').toString().trim() || 'General';
+  const s = { id: crypto.randomUUID(), name, category, file: req.file.filename, originalName: req.file.originalname, mimeType: req.file.mimetype, size: req.file.size, enabled: true, createdAt: new Date().toISOString() };
+  stickers.push(s);
+  persistStickers();
+  res.status(201).json(stickerView(s, req));
+});
+app.patch('/api/qalamix/admin/stickers/:id', authAdmin, (req, res) => {
+  const s = stickers.find(x => x.id === req.params.id);
+  if (!s) return res.status(404).json({ error: 'Sticker pack not found' });
+  if (typeof req.body.enabled === 'boolean') s.enabled = req.body.enabled;
+  if (typeof req.body.name === 'string' && req.body.name.trim()) s.name = req.body.name.trim();
+  if (typeof req.body.category === 'string' && req.body.category.trim()) s.category = req.body.category.trim();
+  persistStickers();
+  res.json(stickerView(s, req));
+});
+app.delete('/api/qalamix/admin/stickers/:id', authAdmin, (req, res) => {
+  const i = stickers.findIndex(x => x.id === req.params.id);
+  if (i === -1) return res.status(404).json({ error: 'Sticker pack not found' });
+  const [s] = stickers.splice(i, 1);
+  persistStickers();
+  try { fs.unlinkSync(path.join(UPLOAD_DIR, s.file)); } catch (e) { /* already gone */ }
+  res.json({ ok: true });
+});
+
+// ---- Admin: announcements ----
+app.get('/api/qalamix/admin/announcements', authAdmin, (req, res) => {
+  const list = [...announcements].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  res.json(list.map(a => ({ id: a.id, title: a.title, body: a.body, createdAt: a.createdAt })));
+});
+app.post('/api/qalamix/admin/announcements', authAdmin, (req, res) => {
+  const { title, body } = req.body || {};
+  if (!title || !body) return res.status(400).json({ error: 'title and body are required' });
+  const a = { id: crypto.randomUUID(), title: String(title).trim(), body: String(body).trim(), createdAt: new Date().toISOString() };
+  announcements.push(a);
+  persistAnnouncements();
+  res.status(201).json({ id: a.id, title: a.title, body: a.body, createdAt: a.createdAt });
+});
+app.delete('/api/qalamix/admin/announcements/:id', authAdmin, (req, res) => {
+  const i = announcements.findIndex(x => x.id === req.params.id);
+  if (i === -1) return res.status(404).json({ error: 'Announcement not found' });
+  announcements.splice(i, 1);
+  persistAnnouncements();
+  res.json({ ok: true });
+});
+
+// ---- Admin panel SPA ----
+app.get(['/admin', '/admin/'], (req, res) => {
+  res.sendFile(path.join(BASE_DIR, 'public', 'admin.html'));
+});
+
+app.use((req, res) => res.status(404).json({ error: 'Not found' }));
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ error: err.message || 'Server error' });
+});
+
+app.listen(PORT, HOST, () => {
+  console.log('qalamix-backend listening on ' + HOST + ':' + PORT);
+});
