@@ -260,6 +260,108 @@ function templateThumbFile(t) {
   const { full, thumb } = templateDerivedFiles(t);
   return thumb || full || t.file;
 }
+// ---- Template design JSON (real layered templates) ----
+// Each template also ships a layered design document (tpl-XX.design.json)
+// that the Flutter app opens as editable layers instead of a flat image:
+// page background + circle accents + frame + text lines, all with the
+// exact positions/sizes/colors from the SVG it was derived from.
+// Schema v1:
+//   { version: 1, templateId, name,
+//     page: { width, height, backgroundColor },
+//     layers: [ { id, name, type: 'shape'|'text', shapeKind?, x, y, width,
+//                 height, textColor?, opacity?, borderRadius?,
+//                 shapeStrokeColor?, shapeStrokeWidth?, text?, fontFamily?,
+//                 fontSize?, fontWeight?, textAlign?, isRtl?, lineHeight? } ] }
+// Layer ids: deco-circle-1/2, frame, text-1..n. Text layers are centered
+// (x=40, width=720 on an 800-wide page); y = SVG baseline - font-size.
+function _svgAttr(tag, name) {
+  const m = tag.match(new RegExp(name + '="([^"]*)"'));
+  return m ? m[1] : null;
+}
+function _svgNum(v, dflt) { const n = parseFloat(v); return Number.isFinite(n) ? n : dflt; }
+function _svgUnesc(s) {
+  return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+}
+function svgToDesign(svg, templateId, name) {
+  const vb = (svg.match(/viewBox="([^"]+)"/) || [])[1] || '';
+  const parts = vb.trim().split(/\s+/).map(Number);
+  let pageW = parts[2] || 0, pageH = parts[3] || 0;
+  if (!pageW || !pageH) {
+    pageW = _svgNum((svg.match(/<svg[^>]*\swidth="([^"]+)"/) || [])[1], 800);
+    pageH = _svgNum((svg.match(/<svg[^>]*\sheight="([^"]+)"/) || [])[1], 1000);
+  }
+  const bgM = svg.match(/<rect[^>]*>/);
+  let bgColor = '#FFFFFF';
+  if (bgM) {
+    const f = _svgAttr(bgM[0], 'fill');
+    if (f && f.toLowerCase() !== 'none') bgColor = f;
+  }
+  const layers = [];
+  const circles = [...svg.matchAll(/<circle[^>]*>/g)];
+  circles.forEach((m, i) => {
+    const cx = _svgNum(_svgAttr(m[0], 'cx'), 0), cy = _svgNum(_svgAttr(m[0], 'cy'), 0);
+    const r = _svgNum(_svgAttr(m[0], 'r'), 0);
+    layers.push({
+      id: 'deco-circle-' + (i + 1), name: 'Circle accent', type: 'shape',
+      shapeKind: 'circle', x: cx - r, y: cy - r, width: 2 * r, height: 2 * r,
+      textColor: _svgAttr(m[0], 'fill') || '#FFFFFF',
+      opacity: _svgNum(_svgAttr(m[0], 'opacity'), 1),
+    });
+  });
+  const frameM = svg.match(/<rect[^>]*fill="none"[^>]*>/);
+  if (frameM) {
+    layers.push({
+      id: 'frame', name: 'Frame', type: 'shape', shapeKind: 'rect',
+      x: _svgNum(_svgAttr(frameM[0], 'x'), 0), y: _svgNum(_svgAttr(frameM[0], 'y'), 0),
+      width: _svgNum(_svgAttr(frameM[0], 'width'), 0), height: _svgNum(_svgAttr(frameM[0], 'height'), 0),
+      borderRadius: _svgNum(_svgAttr(frameM[0], 'rx'), 0),
+      textColor: 'transparent',
+      shapeStrokeColor: _svgAttr(frameM[0], 'stroke') || '#FFFFFF',
+      shapeStrokeWidth: _svgNum(_svgAttr(frameM[0], 'stroke-width'), 1),
+      opacity: _svgNum(_svgAttr(frameM[0], 'opacity'), 1),
+    });
+  }
+  const textTags = [...svg.matchAll(/<text([^>]*)>(.*?)<\/text>/g)];
+  textTags.forEach((m, i) => {
+    const tag = '<text' + m[1] + '>';
+    const size = _svgNum(_svgAttr(tag, 'font-size'), 24);
+    const baseline = _svgNum(_svgAttr(tag, 'y'), 0);
+    const bold = (_svgAttr(tag, 'font-weight') || '').toLowerCase() === 'bold';
+    const text = _svgUnesc(m[2]);
+    const layer = {
+      id: 'text-' + (i + 1), name: 'Title line ' + (i + 1), type: 'text',
+      x: 40, y: baseline - size, width: 720, height: size * 1.5,
+      text, fontFamily: 'PlusJakartaSans', fontSize: size,
+      fontWeight: bold ? 700 : 400, textAlign: 'center',
+      textColor: _svgAttr(tag, 'fill') || '#FFFFFF',
+      opacity: _svgNum(_svgAttr(tag, 'opacity'), 1),
+    };
+    if (/[\u0600-\u06FF]/.test(text)) { layer.isRtl = true; layer.fontFamily = 'NotoNastaliqUrdu'; layer.lineHeight = 2.0; }
+    layers.push(layer);
+  });
+  return { version: 1, templateId, name, page: { width: pageW, height: pageH, backgroundColor: bgColor }, layers };
+}
+function generateTemplateDesign(file, templateId, name) {
+  // Parses an uploaded/stored SVG and writes <base>.design.json next to it.
+  // Returns the design filename, or null on failure. Never throws: a
+  // failed conversion must never break an upload.
+  if (!/\.svg$/i.test(file || '')) return null;
+  try {
+    const svg = fs.readFileSync(path.join(UPLOAD_DIR, file), 'utf8');
+    const design = svgToDesign(svg, templateId, name);
+    const designFile = file.replace(/\.[^.]+$/, '') + '.design.json';
+    fs.writeFileSync(path.join(UPLOAD_DIR, designFile), JSON.stringify(design, null, 2) + '\n');
+    return designFile;
+  } catch (e) { console.error('design JSON failed for ' + file + ': ' + e.message); return null; }
+}
+function templateDesignFile(t) {
+  // Resolve the design JSON for a template record: stored field wins,
+  // otherwise the naming convention from t.file. Only a file that exists
+  // on disk is returned.
+  const base = String(t.file || '').replace(/\.[^.]+$/, '');
+  const design = t.designFile || (base + '.design.json');
+  return design && fs.existsSync(path.join(UPLOAD_DIR, design)) ? design : null;
+}
 function templateView(t, req) {
   // Thumbnails are PNG previews for EVERY template (free and premium) —
   // the app shows the preview before download, and Flutter Image.network
@@ -269,11 +371,12 @@ function templateView(t, req) {
   // app must call it (with the user's Bearer token) to get a short-lived
   // download link. FREE templates: plain direct download (PNG).
   const thumb = baseUrl(req) + '/api/qalamix/templates/' + t.id + '/thumbnail';
+  const designUrl = baseUrl(req) + '/api/qalamix/templates/' + t.id + '/design';
   if (t.isPremium) {
-    return { id: t.id, name: t.name, category: t.category, thumbnailUrl: thumb, fileUrl: baseUrl(req) + '/api/qalamix/templates/' + t.id + '/signed-url', isPremium: true, enabled: !!t.enabled };
+    return { id: t.id, name: t.name, category: t.category, thumbnailUrl: thumb, fileUrl: baseUrl(req) + '/api/qalamix/templates/' + t.id + '/signed-url', designUrl, isPremium: true, enabled: !!t.enabled };
   }
   const dl = baseUrl(req) + '/api/qalamix/templates/' + t.id + '/download';
-  return { id: t.id, name: t.name, category: t.category, thumbnailUrl: thumb, fileUrl: dl, isPremium: false, enabled: !!t.enabled };
+  return { id: t.id, name: t.name, category: t.category, thumbnailUrl: thumb, fileUrl: dl, designUrl, isPremium: false, enabled: !!t.enabled };
 }
 function stickerView(s, req) {
   const dl = baseUrl(req) + '/api/qalamix/stickers/' + s.id + '/download';
@@ -421,6 +524,43 @@ app.get('/api/qalamix/templates/:id/thumbnail', (req, res) => {
   const fp = path.join(UPLOAD_DIR, file);
   if (!fs.existsSync(fp)) return res.status(404).json({ error: 'Thumbnail missing' });
   res.sendFile(fp);
+});
+
+// Layered design JSON for a template — the app opens this as editable
+// layers (background + shapes + text) instead of a flat image.
+// Protection mirrors the signed-url flow: FREE templates are public;
+// PREMIUM templates need a logged-in premium user (or admin). No token
+// -> 401, logged-in free user -> 403. A premium design is never served
+// to a free user.
+app.get('/api/qalamix/templates/:id/design', (req, res) => {
+  const t = templates.find(x => x.id === req.params.id);
+  if (!t || !t.enabled) return res.status(404).json({ error: 'Template not found' });
+  if (t.isPremium) {
+    const h = req.get('Authorization') || '';
+    const m = h.match(/^Bearer\s+(.+)$/);
+    if (!m) return res.status(401).json({ error: 'Login required for premium templates' });
+    try {
+      const p = jwt.verify(m[1], JWT_SECRET);
+      if (p.role === 'admin') {
+        if (!admins.some(a => a.username === p.sub)) return res.status(401).json({ error: 'Admin not found' });
+      } else if (p.role === 'user') {
+        const u = users.find(x => x.id === p.sub);
+        if (!u) return res.status(401).json({ error: 'User not found' });
+        if (u.blocked) return res.status(403).json({ error: 'Account blocked' });
+        if (!effectivePremium(u)) return res.status(403).json({ error: 'Premium subscription required for this template' });
+      } else {
+        return res.status(401).json({ error: 'Invalid token' });
+      }
+    } catch (e) { return res.status(401).json({ error: 'Invalid or expired token' }); }
+  }
+  let designFile = templateDesignFile(t);
+  if (!designFile && /\.svg$/i.test(t.file || '')) {
+    // No design JSON yet (e.g. an older SVG upload): generate it on the fly.
+    const generated = generateTemplateDesign(t.file, t.id, t.name);
+    if (generated) { t.designFile = generated; persistTemplates(); designFile = generated; }
+  }
+  if (!designFile) return res.status(404).json({ error: 'Design not available for this template' });
+  res.sendFile(path.join(UPLOAD_DIR, designFile));
 });
 
 app.get('/api/qalamix/stickers', (req, res) => {
@@ -580,6 +720,11 @@ app.post('/api/qalamix/admin/templates', authAdmin, upload.single('file'), (req,
     const { pngFile, thumbFile } = rasterizeTemplateSvg(req.file.filename);
     if (pngFile) t.pngFile = pngFile;
     if (thumbFile) t.thumbFile = thumbFile;
+    // Same rule for the layered design JSON: parsed from the SVG so the
+    // app can open the template as editable layers; failures never fail
+    // the upload.
+    const designFile = generateTemplateDesign(req.file.filename, t.id, t.name);
+    if (designFile) t.designFile = designFile;
   }
   templates.push(t);
   persistTemplates();
@@ -600,10 +745,12 @@ app.delete('/api/qalamix/admin/templates/:id', authAdmin, (req, res) => {
   if (i === -1) return res.status(404).json({ error: 'Template not found' });
   const [t] = templates.splice(i, 1);
   persistTemplates();
+  const designFile = templateDesignFile(t);
   try { fs.unlinkSync(path.join(UPLOAD_DIR, t.file)); } catch (e) { /* already gone */ }
   const { full, thumb } = templateDerivedFiles(t);
   if (full) { try { fs.unlinkSync(path.join(UPLOAD_DIR, full)); } catch (e) { /* already gone */ } }
   if (thumb) { try { fs.unlinkSync(path.join(UPLOAD_DIR, thumb)); } catch (e) { /* already gone */ } }
+  if (designFile) { try { fs.unlinkSync(path.join(UPLOAD_DIR, designFile)); } catch (e) { /* already gone */ } }
   res.json({ ok: true });
 });
 
