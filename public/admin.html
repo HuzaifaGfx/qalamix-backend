@@ -121,6 +121,16 @@ td .sub{color:var(--muted);font-size:13px}
 .rowmenu button:hover{background:#F5F5F4}
 .rowmenu button.danger{color:var(--red)}
 .rowmenu button.danger:hover{background:var(--red-soft)}
+.rowmenu.up{top:auto;bottom:38px}
+.card-tall{min-height:calc(100vh - 240px)}
+
+/* ---- Custom modal + toast (our own popup, not the browser's) ---- */
+.modal-backdrop{position:fixed;inset:0;background:rgba(28,25,23,.45);z-index:100;display:flex;align-items:center;justify-content:center;padding:16px}
+.modal{background:#fff;border-radius:12px;box-shadow:var(--shadow-lg);padding:24px;width:100%;max-width:420px}
+.modal h2{margin-bottom:6px}
+.modal label{margin-top:16px}
+.modal .form-actions{margin-top:24px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:999px;padding:10px 18px;font-size:14px;font-weight:600;z-index:110;box-shadow:var(--shadow-lg);white-space:nowrap;max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis}
 
 /* ---- Login ---- */
 .login-wrap{max-width:400px;margin:72px auto 0;padding:0 16px}
@@ -209,6 +219,18 @@ td .sub{color:var(--muted);font-size:13px}
       <section id="tab-users" class="hidden">
         <div class="page-head"><h1>Users</h1><p>Search, grant premium or reset passwords</p></div>
         <div class="card">
+          <h2>Add user</h2>
+          <form id="addUserForm">
+            <div class="grid2">
+              <div><label for="nuName">Name</label><input id="nuName" type="text" required></div>
+              <div><label for="nuEmail">Email</label><input id="nuEmail" type="email" required></div>
+            </div>
+            <label for="nuPass">Password</label><input id="nuPass" type="password" autocomplete="new-password" placeholder="Min 6 characters" required>
+            <div class="form-actions"><button class="btn" type="submit">Add user</button></div>
+            <div id="nuMsg"></div>
+          </form>
+        </div>
+        <div class="card card-tall">
           <div class="toolbar"><input id="userSearch" type="text" placeholder="Search by name or email…" oninput="loadUsers()"></div>
           <div class="table-wrap"><div id="usersList"></div></div>
         </div>
@@ -242,6 +264,7 @@ td .sub{color:var(--muted);font-size:13px}
               <div><label for="stkCat">Category</label><input id="stkCat" name="category" type="text" placeholder="e.g. Islamic" required></div>
             </div>
             <label for="stkFile">File (pack image / zip)</label><input id="stkFile" type="file" name="file" required>
+            <label class="check"><input type="checkbox" name="isPremium"> Premium only</label>
             <div class="form-actions"><button class="btn" type="submit">Upload sticker pack</button></div>
             <div id="stkMsg"></div>
           </form>
@@ -283,6 +306,22 @@ td .sub{color:var(--muted);font-size:13px}
   </main>
 </div>
 
+<!-- Reset password modal (custom, in-panel) -->
+<div id="modalBackdrop" class="modal-backdrop hidden">
+  <div class="modal" role="dialog" aria-modal="true">
+    <h2 id="modalTitle">Reset password</h2>
+    <p class="sub" id="modalText"></p>
+    <label for="modalInput">New password</label>
+    <input id="modalInput" type="password" autocomplete="new-password" placeholder="Min 6 characters">
+    <div id="modalErr" class="err"></div>
+    <div class="form-actions">
+      <button class="btn" id="modalOk" type="button">Reset password</button>
+      <button class="btn-secondary" id="modalCancel" type="button">Cancel</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+
 <script>
 const API = '/api/qalamix/admin';
 let token = localStorage.getItem('qalamix_admin_token') || '';
@@ -320,7 +359,7 @@ function toggleDrawer(){
 function closeDrawer(){ document.body.classList.remove('drawer-open'); $('drawerBackdrop').classList.add('hidden'); }
 $('menuBtn').onclick = toggleDrawer;
 $('drawerBackdrop').onclick = closeDrawer;
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawer(); closeRowMenus(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawer(); closeRowMenus(); closeModal(); } });
 document.querySelectorAll('#mainNav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#mainNav button').forEach(x=>x.classList.remove('active'));
   b.classList.add('active');
@@ -334,7 +373,11 @@ function toggleRowMenu(id, ev){
   const m = $('menu-'+id);
   const wasHidden = m.classList.contains('hidden');
   closeRowMenus();
-  if (wasHidden) m.classList.remove('hidden');
+  if (wasHidden) {
+    m.classList.remove('hidden');
+    m.classList.remove('up');
+    if (m.getBoundingClientRect().bottom > window.innerHeight - 8) m.classList.add('up');
+  }
 }
 document.addEventListener('click', e => { if (!e.target.closest('.rowmenu-wrap')) closeRowMenus(); });
 async function loadStats(){ try{ const s=await api('/stats'); $('stTotal').textContent=s.totalUsers; $('stNew').textContent=s.newToday; $('stActive').textContent=s.activeToday; $('stPremium').textContent=s.premiumCount; }catch(e){} }
@@ -386,17 +429,33 @@ async function setBlock(id, blocked){
   try{ await api('/users/'+id+'/block', { method:'POST', headers:headers(true), body: JSON.stringify({ blocked }) }); loadUsers(); }
   catch(e){ alert(e.message); }
 }
+/* ---- Custom reset-password modal (no browser prompt/confirm/alert) ---- */
+let resetTarget = null;
+function openResetModal(id, name){
+  resetTarget = id;
+  $('modalTitle').textContent = 'Reset password';
+  $('modalText').textContent = 'Set a new password for ' + name + ' (min 6 characters). The old password will stop working.';
+  $('modalInput').value = '';
+  $('modalErr').textContent = '';
+  $('modalBackdrop').classList.remove('hidden');
+  $('modalInput').focus();
+}
+function closeModal(){ $('modalBackdrop').classList.add('hidden'); resetTarget = null; }
+function showToast(msg){ const t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); setTimeout(()=>t.classList.add('hidden'), 3000); }
+$('modalCancel').onclick = closeModal;
+$('modalBackdrop').onclick = e => { if (e.target === $('modalBackdrop')) closeModal(); };
+$('modalInput').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('modalOk').click(); } };
+$('modalOk').onclick = async () => {
+  const np = $('modalInput').value;
+  if (!np || np.length < 6) { $('modalErr').textContent = 'New password must be at least 6 characters.'; return; }
+  try{
+    await api('/users/'+resetTarget+'/reset-password', { method:'POST', headers:headers(true), body: JSON.stringify({ newPassword: np }) });
+    closeModal(); showToast('Password reset done.'); loadUsers();
+  }catch(e){ $('modalErr').textContent = e.message; }
+};
 async function resetPassword(id, name){
   closeRowMenus();
-  const np = prompt('Set a new password for ' + name + ' (min 6 characters):');
-  if (np === null) return;
-  if (!np || np.length < 6) { alert('New password must be at least 6 characters.'); return; }
-  if (!confirm('Reset the password for ' + name + '? The old password will stop working.')) return;
-  try{
-    await api('/users/'+id+'/reset-password', { method:'POST', headers:headers(true), body: JSON.stringify({ newPassword: np }) });
-    alert('Password reset for ' + name + '.');
-    loadUsers();
-  }catch(e){ alert(e.message); }
+  openResetModal(id, name);
 }
 async function delUser(id, name){
   closeRowMenus();
@@ -404,17 +463,26 @@ async function delUser(id, name){
   try{ await api('/users/'+id, { method:'DELETE', headers:headers() }); loadUsers(); loadStats(); }
   catch(e){ alert(e.message); }
 }
+$('addUserForm').onsubmit = async e => {
+  e.preventDefault(); $('nuMsg').textContent='';
+  try{
+    await api('/users', { method:'POST', headers:headers(true), body: JSON.stringify({ name:$('nuName').value.trim(), email:$('nuEmail').value.trim(), password:$('nuPass').value }) });
+    $('nuMsg').innerHTML='<p class="ok">User added.</p>'; e.target.reset(); loadUsers(); loadStats();
+  }catch(err){ $('nuMsg').innerHTML='<p class="err">'+esc(err.message)+'</p>'; }
+};
 async function loadTemplates(){
   try{
     const list = await api('/templates');
     $('tplList').innerHTML = list.length ? list.map(t=>`<div class="item"><div class="meta"><h3>${esc(t.name)}</h3>
       <div class="tags"><span class="pill grey">${esc(t.category)}</span> ${t.isPremium?'<span class="pill amber">Premium</span>':''} ${t.enabled?'<span class="pill green">Enabled</span>':'<span class="pill red">Disabled</span>'}</div></div>
-      <div class="actions"><button class="btn-link" onclick="downloadTpl('${t.id}',${!!t.isPremium},'${esc(t.fileUrl)}')">Download</button>
+      <div class="actions"><label class="check" style="margin:0"><input type="checkbox" ${t.isPremium?'checked':''} onchange="toggleTplPremium('${t.id}',this.checked)"> Premium</label>
+      <button class="btn-link" onclick="downloadTpl('${t.id}',${!!t.isPremium},'${esc(t.fileUrl)}')">Download</button>
       <button class="btn-secondary" onclick="toggleTpl('${t.id}',${!t.enabled})">${t.enabled?'Disable':'Enable'}</button>
       <button class="btn-danger" onclick="delTpl('${t.id}')">Delete</button></div></div>`).join('') : '<p class="empty">No templates yet.</p>';
   }catch(e){ $('tplList').innerHTML='<p class="err">'+esc(e.message)+'</p>'; }
 }
 async function toggleTpl(id, enabled){ try{ await api('/templates/'+id,{method:'PATCH',headers:headers(true),body:JSON.stringify({enabled})}); loadTemplates(); }catch(e){ alert(e.message); } }
+async function toggleTplPremium(id, isPremium){ try{ await api('/templates/'+id,{method:'PATCH',headers:headers(true),body:JSON.stringify({isPremium})}); loadTemplates(); }catch(e){ alert(e.message); } }
 async function downloadTpl(id, isPremium, fileUrl){
   if(!isPremium){ window.open(fileUrl,'_blank'); return; }
   try{
@@ -434,13 +502,15 @@ async function loadStickers(){
   try{
     const list = await api('/stickers');
     $('stkList').innerHTML = list.length ? list.map(s=>`<div class="item"><div class="meta"><h3>${esc(s.name)}</h3>
-      <div class="tags"><span class="pill grey">${esc(s.category)}</span> ${s.enabled?'<span class="pill green">Enabled</span>':'<span class="pill red">Disabled</span>'}</div></div>
-      <div class="actions"><a class="btn-link" href="${esc(s.fileUrl)}" target="_blank" rel="noopener">Download</a>
+      <div class="tags"><span class="pill grey">${esc(s.category)}</span> ${s.isPremium?'<span class="pill amber">Premium</span>':''} ${s.enabled?'<span class="pill green">Enabled</span>':'<span class="pill red">Disabled</span>'}</div></div>
+      <div class="actions"><label class="check" style="margin:0"><input type="checkbox" ${s.isPremium?'checked':''} onchange="toggleStkPremium('${s.id}',this.checked)"> Premium</label>
+      <a class="btn-link" href="${esc(s.fileUrl)}" target="_blank" rel="noopener">Download</a>
       <button class="btn-secondary" onclick="toggleStk('${s.id}',${!s.enabled})">${s.enabled?'Disable':'Enable'}</button>
       <button class="btn-danger" onclick="delStk('${s.id}')">Delete</button></div></div>`).join('') : '<p class="empty">No sticker packs yet.</p>';
   }catch(e){ $('stkList').innerHTML='<p class="err">'+esc(e.message)+'</p>'; }
 }
 async function toggleStk(id, enabled){ try{ await api('/stickers/'+id,{method:'PATCH',headers:headers(true),body:JSON.stringify({enabled})}); loadStickers(); }catch(e){ alert(e.message); } }
+async function toggleStkPremium(id, isPremium){ try{ await api('/stickers/'+id,{method:'PATCH',headers:headers(true),body:JSON.stringify({isPremium})}); loadStickers(); }catch(e){ alert(e.message); } }
 async function delStk(id){ if(!confirm('Delete this sticker pack permanently?')) return; try{ await api('/stickers/'+id,{method:'DELETE',headers:headers()}); loadStickers(); }catch(e){ alert(e.message); } }
 $('stkForm').onsubmit = async e => {
   e.preventDefault(); $('stkMsg').textContent='';

@@ -179,7 +179,7 @@ function seedIfEmpty() {
   if (stickers.length === 0) {
     const f = 'seed-islamic-stickers.svg';
     if (fs.existsSync(path.join(UPLOAD_DIR, f))) {
-      stickers.push({ id: crypto.randomUUID(), name: 'Islamic Calligraphy Pack', category: 'Islamic', file: f, originalName: f, mimeType: 'image/svg+xml', size: fs.statSync(path.join(UPLOAD_DIR, f)).size, enabled: true, createdAt: new Date().toISOString() });
+      stickers.push({ id: crypto.randomUUID(), name: 'Islamic Calligraphy Pack', category: 'Islamic', file: f, originalName: f, mimeType: 'image/svg+xml', size: fs.statSync(path.join(UPLOAD_DIR, f)).size, isPremium: false, enabled: true, createdAt: new Date().toISOString() });
       persistStickers();
     }
   }
@@ -223,7 +223,7 @@ function templateView(t, req) {
 }
 function stickerView(s, req) {
   const dl = baseUrl(req) + '/api/qalamix/stickers/' + s.id + '/download';
-  return { id: s.id, name: s.name, category: s.category, thumbnailUrl: dl, fileUrl: dl, enabled: !!s.enabled };
+  return { id: s.id, name: s.name, category: s.category, thumbnailUrl: dl, fileUrl: dl, isPremium: !!s.isPremium, enabled: !!s.enabled };
 }
 function signToken(payload) {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: '30d' });
@@ -419,6 +419,23 @@ app.get('/api/qalamix/admin/users', authAdmin, (req, res) => {
   res.json(list.map(adminUserView));
 });
 
+// Admin creates a user directly (e.g. for a customer who can't register in-app).
+// Only the bcrypt hash is stored; the password itself is never returned.
+app.post('/api/qalamix/admin/users', authAdmin, (req, res) => {
+  const name = (req.body.name || '').toString().trim();
+  const email = (req.body.email || '').toString().trim().toLowerCase();
+  const password = req.body.password ? String(req.body.password) : '';
+  if (!name) return res.status(400).json({ error: 'Name is required' });
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'A valid email is required' });
+  if (!password || password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
+  if (users.some(u => u.email.toLowerCase() === email)) return res.status(400).json({ error: 'A user with this email already exists' });
+  const now = new Date().toISOString();
+  const u = { id: crypto.randomUUID(), name, email, passwordHash: bcrypt.hashSync(password, 10), premium: false, premiumUntil: null, premiumPlan: null, blocked: false, createdAt: now, lastActiveAt: null };
+  users.push(u);
+  persistUsers();
+  res.status(201).json(adminUserView(u));
+});
+
 // Premium plans: duration in months (lifetime = no expiry). Granting premium
 // with a plan sets premiumUntil from today; an explicit `until` date means
 // a custom plan. Removing premium clears plan and expiry.
@@ -519,7 +536,8 @@ app.post('/api/qalamix/admin/stickers', authAdmin, upload.single('file'), (req, 
   if (!req.file) return res.status(400).json({ error: 'file is required (multipart field "file")' });
   const name = (req.body.name || '').toString().trim() || req.file.originalname;
   const category = (req.body.category || '').toString().trim() || 'General';
-  const s = { id: crypto.randomUUID(), name, category, file: req.file.filename, originalName: req.file.originalname, mimeType: req.file.mimetype, size: req.file.size, enabled: true, createdAt: new Date().toISOString() };
+  const isPremium = req.body.isPremium === true || req.body.isPremium === 'true' || req.body.isPremium === '1' || req.body.isPremium === 'on';
+  const s = { id: crypto.randomUUID(), name, category, file: req.file.filename, originalName: req.file.originalname, mimeType: req.file.mimetype, size: req.file.size, isPremium, enabled: true, createdAt: new Date().toISOString() };
   stickers.push(s);
   persistStickers();
   res.status(201).json(stickerView(s, req));
@@ -528,6 +546,7 @@ app.patch('/api/qalamix/admin/stickers/:id', authAdmin, (req, res) => {
   const s = stickers.find(x => x.id === req.params.id);
   if (!s) return res.status(404).json({ error: 'Sticker pack not found' });
   if (typeof req.body.enabled === 'boolean') s.enabled = req.body.enabled;
+  if (typeof req.body.isPremium === 'boolean') s.isPremium = req.body.isPremium;
   if (typeof req.body.name === 'string' && req.body.name.trim()) s.name = req.body.name.trim();
   if (typeof req.body.category === 'string' && req.body.category.trim()) s.category = req.body.category.trim();
   persistStickers();
